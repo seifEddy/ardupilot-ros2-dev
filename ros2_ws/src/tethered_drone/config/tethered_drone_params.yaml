@@ -1,0 +1,10 @@
+controller:
+  ros__parameters:
+    use_sim_time: true
+    # Startup filter selection. Supported values are RAW and EMA.
+    filter_type: "EMA" # [Supported values: RAW (use raw data), EMA (Exponential Moving Average (low-pass filter))]
+    # Alpha can be changed at runtime through /controller.
+    ema:
+      # corrected = alpha * measurement + (1 - alpha) * previous
+      # The first valid measurement initializes the estimate directly.
+      alpha: 0.075

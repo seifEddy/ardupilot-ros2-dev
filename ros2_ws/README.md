@@ -68,11 +68,10 @@ ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether mode:=gui
 In a second sourced terminal, start the supervisor.
 
 ```bash
-ros2 run tethered_drone tethered_drone_node --ros-args \
-  -p use_sim_time:=true -p target_altitude_z:=15.0
+ros2 launch tethered_drone controller.launch.py
 ```
 
-Use `ros2 node info /winch_supervisor` from another sourced terminal to inspect the connections. Starting this node activates the station-relative position-control demo. Its 100 ms wall timer requests GUIDED mode and arming, then requests takeoff before publishing XYZ velocity commands. Run this demo with the tethered SITL stack and give it ownership of the flight setpoints. The Gazebo plugin handles automatic reel take-up and payout. Tension-aware aircraft control is a future step.
+Use `ros2 node info /controller` from another sourced terminal to inspect the connections. Starting this node activates the station-relative position-control demo. Its 100 ms wall timer requests GUIDED mode and arming, then requests takeoff before publishing XYZ velocity commands. Run this demo with the tethered SITL stack and give it ownership of the flight setpoints. The Gazebo plugin handles automatic reel take-up and payout. Tension-aware aircraft control is a future step.
 
 - **Aircraft telemetry** comes from MAVROS `state`, `extended_state`, `estimator_status`, `local_position/odom`, `local_position/velocity_local`, and `global_position/rel_alt`. Odometry provides the local pose and body-frame twist. `velocity_local` provides world-frame velocity for climb and line-direction calculations.
 - **Winch telemetry** comes from `/gz/tether/` and includes length, range, extension, payout rate, tension, azimuth, elevation, drum load torque, and anchor force. Length and payout rate are the drum observables the controller needs. Angles and force use Gazebo world axes. Use the latest received samples and their local receipt times from `tether_telemetry()` and `quad_telemetry()`. The scalar tether messages carry no source timestamp.
@@ -82,18 +81,65 @@ Use `ros2 node info /winch_supervisor` from another sourced terminal to inspect 
 
 The default endpoint prefixes are `/mavros` and `/gz/tether`. Override them with the `mavros_namespace` and `tether_namespace` parameters using absolute names without a trailing slash. Gazebo world and MAVROS local frames have independent origins. A controller combining their positions must align the frames first.
 
+### RAW and EMA tether measurement filters
+
+The supervisor selects its filter at startup using `filter_type`. The `controller.launch.py` entry point names the node `/controller` and loads `config/tethered_drone_params.yaml`, which enables simulation time and selects EMA with alpha 0.075. Alpha can be updated while the node runs. To load the same YAML through direct execution, remap the node name to match its `controller` key.
+
+```bash
+ros2 run tethered_drone tethered_drone_node --ros-args \
+  -r __node:=controller \
+  --params-file "$(ros2 pkg prefix tethered_drone)/share/tethered_drone/config/tethered_drone_params.yaml" \
+  -p use_sim_time:=true
+```
+
+Direct execution without a parameter file defaults to RAW and alpha 0.1. RAW passes finite measurements through. The shipped controller YAML selects EMA and alpha 0.075. Edit the YAML or override startup parameters to select a filter.
+
+```bash
+ros2 run tethered_drone tethered_drone_node --ros-args \
+  -r __node:=controller \
+  --params-file "$(ros2 pkg prefix tethered_drone)/share/tethered_drone/config/tethered_drone_params.yaml" \
+  -p use_sim_time:=true -p filter_type:=EMA -p ema.alpha:=0.2
+```
+
+`ema.alpha` has a code default of 0.1 and a configured value of 0.075 in the controller YAML. It must be finite and in `(0, 1]`. EMA initializes directly from the first valid measurement, then applies `corrected = alpha × measurement + (1 − alpha) × previous`. Smaller alpha provides more smoothing and more lag. Alpha 1 passes measurements through. Azimuth follows the shortest angular difference across ±π. Vector components are smoothed independently. Every telemetry stream has its own filter state, updated once per received measurement.
+
+`Filter<State>` implements RAW and EMA for scalar and Vector3 values. `Estimator<State>` exposes the prediction/correction interface. These filters use a hold-last-state prediction because they have no motion model. Non-finite measurements produce no corrected publication and preserve the previous estimate. `filter_type` is read-only after startup. `ema.alpha` and `target_altitude_z` can be changed at runtime. Each measurement callback reads the current alpha and updates its estimator before correction, retaining the existing EMA history. If alpha is invalid, the estimator keeps its previous coefficient.
+
+```bash
+ros2 param get /controller filter_type
+ros2 param set /controller ema.alpha 0.2
+ros2 param get /controller ema.alpha
+```
+
+Direct execution without the node-name remap uses `/winch_supervisor`; address that node name when inspecting or setting its parameters.
+
+For each bridged measurement, the node publishes a topic with the `_corrected` suffix and the same message type under the configured tether namespace.
+
+- Scalars are `/gz/tether/length_corrected`, `range_corrected`, `extension_corrected`, `payout_rate_corrected`, `tension_corrected`, `azimuth_corrected`, `elevation_corrected`, and `drum_load_torque_corrected`, each using `std_msgs/msg/Float64` under `/gz/tether/`.
+- `/gz/tether/anchor_force_corrected` uses `geometry_msgs/msg/Vector3`.
+- `/gz/tether/relative_position_corrected` uses `geometry_msgs/msg/Vector3` and is reconstructed from corrected range, azimuth, and elevation. It is published on the controller timer alongside `/gz/tether/relative_position`, which is reconstructed from raw measurements.
+
+Corrected measurement topics are available as soon as their inputs arrive, including while the aircraft is disarmed. Position diagnostics are available once valid range and angles arrive and the target-altitude check passes. The controller uses corrected length for its takeoff gate and corrected relative position for XYZ feedback. RAW mode supplies the original values to that path. Sample-age rejection and predictive vehicle dynamics are further development steps.
+
+```bash
+ros2 topic echo /gz/tether/tension_corrected
+ros2 topic echo /gz/tether/relative_position_corrected
+```
+
+Plot matching raw and corrected fields together in PlotJuggler to compare noise reduction and lag.
+
 ### Position controller and target altitude
 
-The controller reconstructs the aircraft attachment position relative to the station fairlead from endpoint `range`, `azimuth`, and `elevation`. Angles are in radians and the vector uses Gazebo world ENU axes.
+The controller reconstructs the aircraft attachment position relative to the station fairlead from corrected endpoint range, azimuth, and elevation. Angles are in radians and the vector uses Gazebo world ENU axes.
 
 ```text
-x = range × cos(elevation) × cos(azimuth)
-y = range × cos(elevation) × sin(azimuth)
-z = range × sin(elevation)
+x_corrected = range_corrected × cos(elevation_corrected) × cos(azimuth_corrected)
+y_corrected = range_corrected × cos(elevation_corrected) × sin(azimuth_corrected)
+z_corrected = range_corrected × sin(elevation_corrected)
 
-vx = 0.80 × (0.0 − x)
-vy = 0.80 × (0.0 − y)
-vz = 1.20 × (target_altitude_z − z)
+vx = 0.80 × (0.0 − x_corrected)
+vy = 0.80 × (0.0 − y_corrected)
+vz = 1.20 × (target_altitude_z − z_corrected)
 ```
 
 The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead. The X and Y targets and the proportional gains are hardcoded. ArduPilot's velocity and attitude controllers track the velocity commands in GUIDED mode.
@@ -101,8 +147,8 @@ The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead. T
 `target_altitude_z` is a double ROS parameter with a default of `15.0` m. The timer reads it on every callback, so it can be changed while the node runs.
 
 ```bash
-ros2 param get /winch_supervisor target_altitude_z
-ros2 param set /winch_supervisor target_altitude_z 6.0
+ros2 param get /controller target_altitude_z
+ros2 param set /controller target_altitude_z 6.0
 ```
 
 Use a finite value greater than 0.5 m. The callback skips control when this condition is unmet. The parameter service can still accept a value that the callback subsequently skips.
@@ -187,7 +233,7 @@ ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether_car mode:=g
 In the second terminal, start the aircraft controller. Starting it activates its GUIDED, arming, and takeoff requests. Omitting `target_altitude_z` uses the default 15.0 m target above the moving fairlead. X and Y targets are zero.
 
 ```bash
-ros2 run tethered_drone tethered_drone_node --ros-args -p use_sim_time:=true
+ros2 launch tethered_drone controller.launch.py
 ```
 
 In the third terminal, start `car_teleop.py` as shown above.
@@ -195,8 +241,8 @@ In the third terminal, start `car_teleop.py` as shown above.
 After the aircraft approaches 15 m relative altitude, change the live target from another sourced terminal.
 
 ```bash
-ros2 param set /winch_supervisor target_altitude_z 6.0
-ros2 param get /winch_supervisor target_altitude_z
+ros2 param set /controller target_altitude_z 6.0
+ros2 param get /controller target_altitude_z
 ```
 The target is a ROS parameter. The current node publishes measured position. Drive the car from the keyboard terminal to observe the relative X/Y tracking response.
 

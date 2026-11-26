@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "tethered_drone/estimator.hpp"
+
 #include <rclcpp/rclcpp.hpp>
 #include <geometry_msgs/msg/point.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
@@ -79,10 +81,16 @@ class WinchSupervisor : public rclcpp::Node
     private:
         template<typename Message>
         void subscribe_to(const std::string &topic, Received<Message> &sample);
+        template<typename Message>
+        void subscribe_to_tether(const std::string &topic, Received<Message> &raw,
+            Received<Message> &corrected, bool wrap_angle = false);
         bool publish_setpoint(mavros_msgs::msg::PositionTarget &setpoint);
 
         QuadTelemetry quad_;
         TetherTelemetry tether_;
+        TetherTelemetry corrected_tether_;
+        FilterType filter_type_{FilterType::RAW_SENSOR};
+        double ema_alpha_{0.1};
         // For demonstrations purposes
         geometry_msgs::msg::Vector3 demo_station_position;
 
@@ -90,6 +98,7 @@ class WinchSupervisor : public rclcpp::Node
         rclcpp::Publisher<mavros_msgs::msg::PositionTarget>::SharedPtr local_setpoint_pub_;
         rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr winch_length_pub_;
         rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr relative_position_pub_;
+        rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr corrected_position_pub_;
 
         rclcpp::Client<mavros_msgs::srv::SetMode>::SharedPtr mode_client_;
         rclcpp::Client<mavros_msgs::srv::CommandBool>::SharedPtr arm_client_;

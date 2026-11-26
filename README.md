@@ -56,7 +56,7 @@ The mobile world uses a simplified Prius with rear-wheel drive, front-wheel stee
 The demo starts at the default 15 m relative-altitude target and changes it live to 6 m, to 3 m and finally to 10 m. Follow the [complete launch and plotting workflow](ros2_ws/README.md#run-the-15-m-to-6-m-altitude-demo).
 
 ```bash
-ros2 param set /winch_supervisor target_altitude_z 6.0
+ros2 param set /controller target_altitude_z 6.0
 ```
 
 ![Prius-mounted winch and tethered Quad X during a 15 m to 6 m 3 m and then 10 m target change](docs/videos/quad-x-tethered-sim-car.gif)
