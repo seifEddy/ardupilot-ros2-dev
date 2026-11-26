@@ -83,7 +83,7 @@ The default endpoint prefixes are `/mavros` and `/gz/tether`. Override them with
 
 ### RAW and EMA tether measurement filters
 
-The supervisor selects its filter at startup using `filter_type`. The `controller.launch.py` entry point names the node `/controller` and loads `config/tethered_drone_params.yaml`, which enables simulation time and selects EMA with alpha 0.075. Alpha can be updated while the node runs. To load the same YAML through direct execution, remap the node name to match its `controller` key.
+The supervisor selects RAW, EMA, or INTELLIGENT_EMA at startup using `filter_type`. The `controller.launch.py` entry point names the node `/controller` and loads `config/tethered_drone_params.yaml`, which enables simulation time and selects EMA with alpha 0.075. Alpha can be updated while the node runs. To load the same YAML through direct execution, remap the node name to match its `controller` key.
 
 ```bash
 ros2 run tethered_drone tethered_drone_node --ros-args \
@@ -92,7 +92,7 @@ ros2 run tethered_drone tethered_drone_node --ros-args \
   -p use_sim_time:=true
 ```
 
-Direct execution without a parameter file defaults to RAW and alpha 0.1. RAW passes finite measurements through. The shipped controller YAML selects EMA and alpha 0.075. Edit the YAML or override startup parameters to select a filter.
+Direct execution without a parameter file defaults to RAW and alpha 0.1. RAW passes finite measurements through. The shipped controller YAML selects INTELLIGENT_EMA, alpha 0.075 and lag is set to 1.2 seconds. Edit the YAML or override startup parameters to select a filter.
 
 ```bash
 ros2 run tethered_drone tethered_drone_node --ros-args \
@@ -103,7 +103,7 @@ ros2 run tethered_drone tethered_drone_node --ros-args \
 
 `ema.alpha` has a code default of 0.1 and a configured value of 0.075 in the controller YAML. It must be finite and in `(0, 1]`. EMA initializes directly from the first valid measurement, then applies `corrected = alpha × measurement + (1 − alpha) × previous`. Smaller alpha provides more smoothing and more lag. Alpha 1 passes measurements through. Azimuth follows the shortest angular difference across ±π. Vector components are smoothed independently. Every telemetry stream has its own filter state, updated once per received measurement.
 
-`Filter<State>` implements RAW and EMA for scalar and Vector3 values. `Estimator<State>` exposes the prediction/correction interface. These filters use a hold-last-state prediction because they have no motion model. Non-finite measurements produce no corrected publication and preserve the previous estimate. `filter_type` is read-only after startup. `ema.alpha` and `target_altitude_z` can be changed at runtime. Each measurement callback reads the current alpha and updates its estimator before correction, retaining the existing EMA history. If alpha is invalid, the estimator keeps its previous coefficient.
+`Filter<State>` implements RAW, EMA, and intelligent EMA for scalar and Vector3 values. `Estimator<State>` exposes the prediction/correction interface. RAW and EMA use hold-last-state prediction. Intelligent EMA applies a velocity-based lead over its configured lag horizon. Non-finite measurements produce no corrected publication and preserve the previous estimate. `filter_type` is read-only after startup. `ema.alpha` and `target_altitude_z` can be changed at runtime. Each measurement callback reads the current alpha and updates its estimator before correction, retaining the existing EMA history. If alpha is invalid, the estimator keeps its previous coefficient.
 
 ```bash
 ros2 param get /controller filter_type
@@ -117,7 +117,7 @@ For each bridged measurement, the node publishes a topic with the `_corrected` s
 
 - Scalars are `/gz/tether/length_corrected`, `range_corrected`, `extension_corrected`, `payout_rate_corrected`, `tension_corrected`, `azimuth_corrected`, `elevation_corrected`, and `drum_load_torque_corrected`, each using `std_msgs/msg/Float64` under `/gz/tether/`.
 - `/gz/tether/anchor_force_corrected` uses `geometry_msgs/msg/Vector3`.
-- `/gz/tether/relative_position_corrected` uses `geometry_msgs/msg/Vector3` and is reconstructed from corrected range, azimuth, and elevation. It is published on the controller timer alongside `/gz/tether/relative_position`, which is reconstructed from raw measurements.
+- `/gz/tether/relative_position_corrected` uses `geometry_msgs/msg/Vector3`. RAW and EMA reconstruct it from corrected range, azimuth, and elevation. Intelligent EMA predicts and smooths the Cartesian position as described below. It is published on the controller timer alongside `/gz/tether/relative_position`, which is reconstructed from raw measurements.
 
 Corrected measurement topics are available as soon as their inputs arrive, including while the aircraft is disarmed. Position diagnostics are available once valid range and angles arrive and the target-altitude check passes. The controller uses corrected length for its takeoff gate and corrected relative position for XYZ feedback. RAW mode supplies the original values to that path. Sample-age rejection and predictive vehicle dynamics are further development steps.
 
@@ -128,9 +128,48 @@ ros2 topic echo /gz/tether/relative_position_corrected
 
 Plot matching raw and corrected fields together in PlotJuggler to compare noise reduction and lag.
 
+### Intelligent EMA position prediction
+
+Select the new mode in `config/tethered_drone_params.yaml` and restart the controller. The existing EMA selection is the shipped default. The intelligent EMA section supplies independent alpha and lag parameters.
+
+```yaml
+controller:
+  ros__parameters:
+    use_sim_time: true
+    filter_type: "INTELLIGENT_EMA"
+    intelligent_ema:
+      alpha: 0.075
+      lag: 0.1
+    # Use an empty string for a fixed station.
+    station_odometry_topic: "/car/ground_truth"
+```
+
+The algorithm reconstructs raw Cartesian relative position from tether range, azimuth, and elevation, propagates it over the configured lag horizon, then applies EMA to that predicted measurement.
+
+```text
+p_measured  = Cartesian(range, azimuth, elevation)
+p_predicted = p_measured + v_relative × lag
+p_corrected = alpha × p_predicted + (1 − alpha) × previous_corrected
+```
+
+The first valid sample initializes the estimate from `p_predicted`. `lag` is an estimated lag/prediction horizon in seconds. The propagation uses no sample delta-t. The lead is applied once per newly consumed range sample, so repeated controller ticks with the same measurement retain the estimate. A zero lag gives ordinary Cartesian EMA. The controller uses this result on `/gz/tether/relative_position_corrected` for XYZ feedback. Scalar tether topics and anchor force use ordinary EMA with `intelligent_ema.alpha` in this mode.
+
+Velocity comes from `/mavros/local_position/odom`. Body-frame linear and angular velocities are rotated using the odometry pose orientation. The aircraft attachment offset `(-0.08, 0, -0.06)` m contributes its rotational velocity. For the mobile station, `station_odometry_topic` supplies car odometry and the fairlead offset `(0, 0, 1.82)` m contributes its rotational velocity. The predictor uses aircraft attachment velocity minus fairlead velocity. These offsets match the current Quad X and Prius models. World and MAVROS ENU axes must be aligned.
+
+An empty station odometry topic represents a fixed anchor. A configured topic requires station velocity as well as aircraft velocity. Missing, invalid, or older-than-three-second odometry falls back to EMA with zero lead and a throttled warning. Message ages are used to check velocity freshness. Filter selection and station-topic selection are startup settings.
+
+Alpha must be finite and in `(0, 1]`. Lag must be finite and nonnegative. Valid live changes apply at the next position correction while retaining history. Invalid live values retain the previous valid filter coefficient or horizon.
+
+```bash
+ros2 param set /controller intelligent_ema.alpha 0.1
+ros2 param set /controller intelligent_ema.lag 0.2
+```
+
+A fixed lag horizon can reduce smoothing delay during approximately constant-velocity motion. The compensation is approximate during acceleration and turns, and larger horizons produce a larger position lead. Tune it against measured tracking error in SITL.
+
 ### Position controller and target altitude
 
-The controller reconstructs the aircraft attachment position relative to the station fairlead from corrected endpoint range, azimuth, and elevation. Angles are in radians and the vector uses Gazebo world ENU axes.
+RAW and EMA reconstruct the aircraft attachment position relative to the station fairlead from corrected endpoint range, azimuth, and elevation. Intelligent EMA uses the Cartesian predictor above. Angles are in radians and the vector uses Gazebo world ENU axes.
 
 ```text
 x_corrected = range_corrected × cos(elevation_corrected) × cos(azimuth_corrected)

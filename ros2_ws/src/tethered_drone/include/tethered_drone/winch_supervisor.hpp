@@ -84,6 +84,7 @@ class WinchSupervisor : public rclcpp::Node
         template<typename Message>
         void subscribe_to_tether(const std::string &topic, Received<Message> &raw,
             Received<Message> &corrected, bool wrap_angle = false);
+        std::optional<geometry_msgs::msg::Vector3> relative_velocity() const;
         bool publish_setpoint(mavros_msgs::msg::PositionTarget &setpoint);
 
         QuadTelemetry quad_;
@@ -91,6 +92,11 @@ class WinchSupervisor : public rclcpp::Node
         TetherTelemetry corrected_tether_;
         FilterType filter_type_{FilterType::RAW_SENSOR};
         double ema_alpha_{0.1};
+        std::string alpha_parameter_{"ema.alpha"};
+        Received<nav_msgs::msg::Odometry> station_odometry_;
+        std::string station_odometry_topic_;
+        std::unique_ptr<Estimator<geometry_msgs::msg::Vector3>> position_estimator_;
+        std::shared_ptr<const std_msgs::msg::Float64> last_position_range_;
         // For demonstrations purposes
         geometry_msgs::msg::Vector3 demo_station_position;
 
