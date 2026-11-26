@@ -4,9 +4,11 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
+#include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <tf2/LinearMath/Quaternion.h>
 #include <tf2/LinearMath/Vector3.h>
 
@@ -82,6 +84,41 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     const auto mavros = this->declare_parameter<std::string>("mavros_namespace", "/mavros");
     const auto tether = this->declare_parameter<std::string>("tether_namespace", "/gz/tether");
     this->declare_parameter<double>("target_altitude_z", 15.0);
+    // Independent world-ENU position PID loops output bounded velocity commands.
+    for (const auto &axis : {"x", "y", "z"})
+    {
+        const bool vertical = std::string(axis) == "z";
+        const std::string prefix = std::string("pid.") + axis + ".";
+        this->declare_parameter<double>(prefix + "kp", vertical ? 0.7 : 0.8);
+        this->declare_parameter<double>(prefix + "ki", vertical ? 0.04 : 0.12);
+        this->declare_parameter<double>(prefix + "kd", vertical ? 0.15 : 0.3);
+        this->declare_parameter<double>(prefix + "min_velocity", vertical ? -1.0 : -2.0);
+        this->declare_parameter<double>(prefix + "max_velocity", 2.0);
+        this->declare_parameter<double>(prefix + "integral_limit", vertical ? 0.3 : 1.0);
+        this->declare_parameter<double>(prefix + "derivative_tau", 0.2);
+        if (!PID::valid(this->pid_parameters(axis)))
+            throw std::invalid_argument("Invalid PID parameters for " + std::string(axis));
+    }
+    pid_parameter_callback_ = this->add_on_set_parameters_callback(
+        [this](const std::vector<rclcpp::Parameter> &updates)
+        {
+            rcl_interfaces::msg::SetParametersResult result;
+            result.successful = true;
+            try
+            {
+                for (const auto &axis : {"x", "y", "z"})
+                    if (!PID::valid(this->pid_parameters(axis, updates)))
+                        result.successful = false;
+            }
+            catch (const rclcpp::ParameterTypeException &)
+            {
+                result.successful = false;
+            }
+            if (!result.successful)
+                result.reason = "PID gains, integral limit and derivative tau must be finite and "
+                    "nonnegative; velocity limits must straddle zero.";
+            return result;
+        });
     rcl_interfaces::msg::ParameterDescriptor filter_descriptor;
     filter_descriptor.description = "Startup tether measurement filter selection";
     filter_descriptor.read_only = true;
@@ -347,6 +384,28 @@ WinchSupervisor::request_land()
     return send_request(land_client_, request);
 }
 
+PID::Parameters WinchSupervisor::pid_parameters(const std::string &axis,
+    const std::vector<rclcpp::Parameter> &updates) const
+{
+    const auto value = [this, &axis, &updates](const std::string &name)
+    {
+        const auto key = "pid." + axis + "." + name;
+        for (const auto &parameter : updates)
+            if (parameter.get_name() == key)
+                return parameter.as_double();
+        return this->get_parameter(key).as_double();
+    };
+    return {value("kp"), value("ki"), value("kd"), value("min_velocity"),
+        value("max_velocity"), value("integral_limit"), value("derivative_tau")};
+}
+
+void WinchSupervisor::reset_pid()
+{
+    for (auto &pid : position_pid_)
+        pid.reset();
+    last_control_time_.reset();
+}
+
 void WinchSupervisor::hover_above_drum_at()
 {
     // Use corrected range and angles to calculate world ENU velocity commands.
@@ -354,14 +413,33 @@ void WinchSupervisor::hover_above_drum_at()
     //   -  Regulate the quad's XY position by minimizing the XY position error.
     //   -  Control its altitude relative to the drum.
     const double relative_altitude_m = this->get_parameter("target_altitude_z").as_double();
-    RCLCPP_INFO(this->get_logger(), "Hovering above drum at relative altitude: %f", relative_altitude_m);
     if (!std::isfinite(relative_altitude_m) || relative_altitude_m <= 0.5)
     {
+        this->reset_pid();
+        this->publish_local_velocity(geometry_msgs::msg::Vector3{});
+        return;
+    }
+    const auto control_time = this->now();
+    const auto fresh = [&control_time](const auto &sample)
+    {
+        const double age = (control_time - sample.received_at).seconds();
+        return sample.message && age >= 0.0 && age <= 1.0;
+    };
+    if (!fresh(tether_.range) || !fresh(tether_.azimuth) || !fresh(tether_.elevation) ||
+        !fresh(tether_.length))
+    {
+        this->reset_pid();
+        this->publish_local_velocity(geometry_msgs::msg::Vector3{});
         return;
     }
     const auto raw_position = relative_position(tether_);
-    if (raw_position)
-        relative_position_pub_->publish(*raw_position);
+    if (!raw_position)
+    {
+        this->reset_pid();
+        this->publish_local_velocity(geometry_msgs::msg::Vector3{});
+        return;
+    }
+    relative_position_pub_->publish(*raw_position);
     auto corrected_position = relative_position(corrected_tether_);
     if (position_estimator_)
     {
@@ -389,12 +467,16 @@ void WinchSupervisor::hover_above_drum_at()
     if (!corrected_tether_.length.message || !corrected_tether_.anchor_force.message ||
         !corrected_position)
     {
+        this->reset_pid();
+        this->publish_local_velocity(geometry_msgs::msg::Vector3{});
         return;
     }
     // arm the quad if not already armed, and ensure it is in guided mode before attempting to control its position.
     if (!this->guided_and_armed())
     {
-        RCLCPP_INFO(this->get_logger(), "Requesting GUIDED mode and arming.");
+        this->reset_pid();
+        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+            "Requesting GUIDED mode and arming.");
         this->request_mode("GUIDED");
         this->request_arm(true);
         return;
@@ -402,19 +484,28 @@ void WinchSupervisor::hover_above_drum_at()
     // when it is guided and armed, takeoff until reaching a third of the desired relative altitude.
     if (corrected_tether_.length.message->data < relative_altitude_m / 3.0)
     {
-        RCLCPP_INFO(this->get_logger(), "Taking off to a third of the desired relative altitude.");
+        this->reset_pid();
+        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+            "Taking off to a third of the desired relative altitude.");
         this->request_takeoff(10);
         return;
     }
+    double dt = last_control_time_ ? (control_time - *last_control_time_).seconds() : 0.0;
+    if (last_control_time_ && dt == 0.0)
+        return; // Gazebo is paused. Do not integrate wall time.
+    if (dt < 0.0 || dt > 0.5)
+    {
+        this->reset_pid();
+        dt = 0.0;
+    }
+    last_control_time_ = control_time;
+    const std::array<std::string, 3> axes{"x", "y", "z"};
+    for (std::size_t i = 0; i < axes.size(); ++i)
+        position_pid_[i].set_parameters(this->pid_parameters(axes[i]));
     geometry_msgs::msg::Vector3 velocity_pid_control;
-    double x_error = -corrected_position->x;
-    double y_error = -corrected_position->y;
-    double z_error = relative_altitude_m - corrected_position->z;
-    // Apply a simple proportional gain for altitude control
-    const double Kp_z = 1.2, Kp_xy = 0.8;
-    velocity_pid_control.x = x_error * Kp_xy;
-    velocity_pid_control.y = y_error * Kp_xy;
-    velocity_pid_control.z = z_error * Kp_z;
-    RCLCPP_INFO(this->get_logger(), "X error: %f, Y error: %f, Altitude error: %f", x_error, y_error, z_error);
-    this->publish_local_velocity(velocity_pid_control);
+    velocity_pid_control.x = position_pid_[0].update(0.0, corrected_position->x, dt);
+    velocity_pid_control.y = position_pid_[1].update(0.0, corrected_position->y, dt);
+    velocity_pid_control.z = position_pid_[2].update(relative_altitude_m, corrected_position->z, dt);
+    if (!this->publish_local_velocity(velocity_pid_control))
+        this->reset_pid();
 }

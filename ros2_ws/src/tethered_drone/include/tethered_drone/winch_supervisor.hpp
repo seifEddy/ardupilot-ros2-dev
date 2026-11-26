@@ -1,11 +1,13 @@
 #pragma once
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "tethered_drone/estimator.hpp"
+#include "tethered_drone/pid.hpp"
 
 #include <rclcpp/rclcpp.hpp>
 #include <geometry_msgs/msg/point.hpp>
@@ -86,6 +88,13 @@ class WinchSupervisor : public rclcpp::Node
             Received<Message> &corrected, bool wrap_angle = false);
         std::optional<geometry_msgs::msg::Vector3> relative_velocity() const;
         bool publish_setpoint(mavros_msgs::msg::PositionTarget &setpoint);
+
+        void reset_pid();
+        PID::Parameters pid_parameters(const std::string &axis,
+            const std::vector<rclcpp::Parameter> &updates = {}) const;
+        std::array<PID, 3> position_pid_;
+        std::optional<rclcpp::Time> last_control_time_;
+        rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr pid_parameter_callback_;
 
         QuadTelemetry quad_;
         TetherTelemetry tether_;

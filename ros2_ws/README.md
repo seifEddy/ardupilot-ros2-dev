@@ -83,7 +83,7 @@ The default endpoint prefixes are `/mavros` and `/gz/tether`. Override them with
 
 ### RAW and EMA tether measurement filters
 
-The supervisor selects RAW, EMA, or INTELLIGENT_EMA at startup using `filter_type`. The `controller.launch.py` entry point names the node `/controller` and loads `config/tethered_drone_params.yaml`, which enables simulation time and selects EMA with alpha 0.075. Alpha can be updated while the node runs. To load the same YAML through direct execution, remap the node name to match its `controller` key.
+The supervisor selects RAW, EMA, or INTELLIGENT_EMA at startup using `filter_type`. The `controller.launch.py` entry point names the node `/controller` and loads `config/tethered_drone_params.yaml`, which enables simulation time and configures the filter. Alpha can be updated while the node runs. To load the same YAML through direct execution, remap the node name to match its `controller` key.
 
 ```bash
 ros2 run tethered_drone tethered_drone_node --ros-args \
@@ -119,7 +119,7 @@ For each bridged measurement, the node publishes a topic with the `_corrected` s
 - `/gz/tether/anchor_force_corrected` uses `geometry_msgs/msg/Vector3`.
 - `/gz/tether/relative_position_corrected` uses `geometry_msgs/msg/Vector3`. RAW and EMA reconstruct it from corrected range, azimuth, and elevation. Intelligent EMA predicts and smooths the Cartesian position as described below. It is published on the controller timer alongside `/gz/tether/relative_position`, which is reconstructed from raw measurements.
 
-Corrected measurement topics are available as soon as their inputs arrive, including while the aircraft is disarmed. Position diagnostics are available once valid range and angles arrive and the target-altitude check passes. The controller uses corrected length for its takeoff gate and corrected relative position for XYZ feedback. RAW mode supplies the original values to that path. Sample-age rejection and predictive vehicle dynamics are further development steps.
+Corrected measurement topics are available as soon as their inputs arrive, including while the aircraft is disarmed. Position diagnostics are available once fresh range, angle, and length samples arrive and the target-altitude check passes. The controller uses corrected length for its takeoff gate and corrected relative position for XYZ feedback. RAW mode supplies the original values to that path. Control rejects range, angle, and length samples older than one simulation second. Predictive vehicle dynamics are a further development step.
 
 ```bash
 ros2 topic echo /gz/tether/tension_corrected
@@ -130,7 +130,7 @@ Plot matching raw and corrected fields together in PlotJuggler to compare noise 
 
 ### Intelligent EMA position prediction
 
-Select the new mode in `config/tethered_drone_params.yaml` and restart the controller. The existing EMA selection is the shipped default. The intelligent EMA section supplies independent alpha and lag parameters.
+Select the new mode in `config/tethered_drone_params.yaml` and restart the controller. The shipped default is INTELLIGENT_EMA. The intelligent EMA section supplies independent alpha and lag parameters.
 
 ```yaml
 controller:
@@ -176,12 +176,33 @@ x_corrected = range_corrected × cos(elevation_corrected) × cos(azimuth_correct
 y_corrected = range_corrected × cos(elevation_corrected) × sin(azimuth_corrected)
 z_corrected = range_corrected × sin(elevation_corrected)
 
-vx = 0.80 × (0.0 − x_corrected)
-vy = 0.80 × (0.0 − y_corrected)
-vz = 1.20 × (target_altitude_z − z_corrected)
+error_i = target_i − position_corrected_i
+I_i = clamp(I_i + ki_i × error_i × dt, −integral_limit_i, integral_limit_i)
+D_i = low_pass(−(position_corrected_i − previous_position_i) / dt)
+v_i = clamp(kp_i × error_i + I_i + kd_i × D_i, min_velocity_i, max_velocity_i)
 ```
 
-The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead. The X and Y targets and the proportional gains are hardcoded. ArduPilot's velocity and attitude controllers track the velocity commands in GUIDED mode.
+The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead. Three independent position PID loops produce world ENU velocity commands. ArduPilot's inner velocity and attitude controllers track those commands in GUIDED mode. X and Y targets stay at zero.
+
+Tune each axis under `pid.x`, `pid.y`, and `pid.z` in `src/tethered_drone/config/tethered_drone_params.yaml`. Each has `kp` [s⁻¹], `ki` [s⁻²], `kd` [dimensionless], `min_velocity` and `max_velocity` [m/s], `integral_limit` [m/s], and `derivative_tau` [s]. The initial gains are X/Y `(0.8, 0.12, 0.3)` and Z `(0.7, 0.04, 0.15)`. X/Y velocity limits are ±5 m/s; Z is −5 to +5 m/s. The X/Y integral contributions are limited to ±1.0 m/s and Z to ±0.3 m/s. The derivative time constant is 0.2 s. These are starting values for this simulation, and require retuning if the aircraft, tether, filtering, or update rate changes.
+
+The derivative uses measured position to avoid a derivative kick on a target step. It is smoothed with `alpha_D = dt / (derivative_tau + dt)`. Integration freezes when it would push an output further into saturation, and can unwind when the error reverses. Setting `ki` or `kd` to zero disables that contribution. Limits apply independently per axis, so the combined horizontal speed can reach √2 times the axis limit.
+
+PID timing uses elapsed ROS time, which follows Gazebo with `use_sim_time=true`. A paused clock does not integrate. A backward clock jump or a gap over 0.5 s resets the PID history. The integral and derivative history also reset during takeoff, while disconnected/disarmed/outside GUIDED, or when required measurements are unavailable or stale. Missing telemetry causes a zero-velocity request when GUIDED and armed. This PID delta-t is separate from the intelligent EMA's configured lag horizon.
+
+All PID parameters can be changed while running. Invalid gains and limits are rejected. Gains, integral limits, and derivative time constants must be finite and nonnegative; the lower velocity limit must be negative and the upper limit positive.
+
+```bash
+ros2 param get /controller pid.z.kp
+ros2 param set /controller pid.z.kp 0.7
+ros2 param set /controller pid.z.ki 0.04
+ros2 param set /controller pid.z.kd 0.15
+ros2 param set /controller pid.x.max_velocity 1.5
+```
+
+Runtime changes last until the node restarts. Edit the YAML and rebuild the package to keep them.
+
+Increase `kp` for a faster position correction, `kd` for more damping, and `ki` to remove a sustained offset. Larger derivative gains also amplify measurement noise. The integral limit bounds the integral contribution in velocity units. A limit much lower than the car's sustained speed can leave a following offset even when `ki` is increased. The first active PID update starts with zero integral and derivative history.
 
 `target_altitude_z` is a double ROS parameter with a default of `15.0` m. The timer reads it on every callback, so it can be changed while the node runs.
 
@@ -200,9 +221,19 @@ ros2 topic echo /mavros/local_position/odom
 ros2 topic echo /gz/tether/tension
 ```
 
+### Initial PID tuning checks
+
+The initial gains were exercised in three isolated headless Gazebo Harmonic / ArduPilot SITL runs of `quad_x_tether_car`, using the configured tether noise and INTELLIGENT_EMA alpha 0.075 with lag 1.2 s. Temporary test copies disabled camera rendering while retaining aircraft, car, and tether physics. The final run added a diagnostic Gazebo odometry publisher and calculated ground-truth attachment separation using the aircraft offset `(-0.08, 0, -0.06)` and car fairlead offset `(0, 0, 1.82)`, rotated into world axes.
+
+The first horizontal candidate used `(kp, ki, kd) = (0.6, 0.03, 0.15)` with an integral limit of 0.3 m/s. It retained about 1.18 m RMS filtered horizontal error in the 15–20 s interval after the car started travelling at 1 m/s. Increasing the integral limit to 1.0 m/s and trying stronger gains led to the shipped X/Y values `(0.8, 0.12, 0.3)`. In the final run that same interval had about 0.20 m RMS filtered error and 0.27 m RMS ground-truth error. Z retained `(0.7, 0.04, 0.15)`.
+
+With the final gains, the 15-to-6 m altitude step settled within ±0.3 m of the ground-truth target in about 11 simulation seconds. Ground-truth horizontal RMS error was about 0.06 m over the last five seconds of a 30 s straight drive at 1 m/s. Transient horizontal error reached about 1.81 m after starting the car and 1.06 m after stopping it. Over the last five seconds of the subsequent 25 s stationary interval, horizontal RMS error was about 0.08 m. PID velocity commands stayed within their configured limits. These observations cover this model and filter configuration. Sharp turns, higher car speeds, and different aircraft still require tuning.
+
+The build and separate controller checks also covered live parameter updates, invalid-parameter rejection, integral anti-windup, derivative kick avoidance, paused clocks, clock resets, and zero-velocity requests when telemetry becomes stale or invalid.
+
 ### Current takeoff sequencing
 
-The demo requests a hardcoded takeoff altitude of 10 m above home whenever paid-out cable length is below `target_altitude_z / 3.0`. Above that threshold it runs the proportional controller. The takeoff altitude and the controller's target use different reference points. Increasing the target sufficiently can enter the takeoff branch again during flight. Mode, arming, and takeoff requests are retried by the timer according to telemetry, and the demo does not track their asynchronous responses. The length-based takeoff gate and service sequencing are part of the current prototype.
+The demo requests a hardcoded takeoff altitude of 10 m above home whenever paid-out cable length is below `target_altitude_z / 3.0`. Above that threshold it runs the position PID controller. The takeoff altitude and the controller's target use different reference points. Increasing the target sufficiently can enter the takeoff branch again during flight. Mode, arming, and takeoff requests are retried by the timer according to telemetry, and the demo does not track their asynchronous responses. The length-based takeoff gate and service sequencing are part of the current prototype.
 
 ## MAVROS package and namespace troubleshooting
 
@@ -289,7 +320,7 @@ The [mobile demo GIF](../README.md#mobile-car-tracking-and-altitude-step) shows 
 
 ### Current controller assumptions (Needs some LOVE)
 
-The proportional gains are hardcoded at `Kp_xy=0.8` and `Kp_z=1.2` s⁻¹. A moving car can produce tracking lag because the controller uses relative-position feedback without car-velocity feed-forward. The controller currently has no explicit velocity-command saturation. Its target altitude is relative to the fairlead, and its takeoff service requests 10 m above home through the length-based gate described above. Tether sample availability and finite range/angle checks are implemented, while tether sample-age rejection and service-response sequencing are further development steps.
+Position PID gains and per-axis velocity limits are configurable in YAML and at runtime. A moving car can still produce tracking lag because the controller uses relative-position feedback without car-velocity feed-forward. Its target altitude is relative to the fairlead, and its takeoff service requests 10 m above home through the length-based gate described above. Tether sample availability, finite range/angle checks, and sample-age rejection are implemented. Service-response sequencing and a flight-state machine remain further development steps. The controller does not yet implement tension-aware navigation or reel control.
 
 ## Connect MAVROS to a physical flight controller
 

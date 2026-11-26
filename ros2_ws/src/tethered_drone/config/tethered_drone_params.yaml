@@ -14,3 +14,33 @@ controller:
       lag: 1.2
     # Empty for a fixed station. Use /car/ground_truth for the mobile station.
     station_odometry_topic: "/car/ground_truth"
+    target_altitude_z: 15.0
+    # Position PID -> velocity [m/s]. Gains kp [1/s], ki [1/s^2], kd [dimensionless].
+    # Integral limit bounds the I contribution [m/s]; derivative_tau is in seconds.
+    # Initial gains tested with INTELLIGENT_EMA alpha 0.075 and lag 1.2 s.
+    # These parameters can also be changed at runtime through /controller.
+    pid:
+      x:
+        kp: 0.8
+        ki: 0.12
+        kd: 0.3
+        min_velocity: -5.0
+        max_velocity: 5.0
+        integral_limit: 1.0
+        derivative_tau: 0.2
+      y:
+        kp: 0.8
+        ki: 0.12
+        kd: 0.3
+        min_velocity: -5.0
+        max_velocity: 5.0
+        integral_limit: 1.0
+        derivative_tau: 0.2
+      z:
+        kp: 0.7
+        ki: 0.04
+        kd: 0.15
+        min_velocity: -5.0
+        max_velocity: 5.0
+        integral_limit: 0.3
+        derivative_tau: 0.2
