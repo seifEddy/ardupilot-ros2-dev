@@ -52,7 +52,7 @@ def start_stack(context, package_share):
 
 
 def generate_launch_description():
-    package_share = Path(get_package_share_directory("robot_description"))
+    package_share = Path(get_package_share_directory("tethered_drone"))
     return LaunchDescription([
         DeclareLaunchArgument("mode", default_value="headless", choices=["headless", "gui"]),
         DeclareLaunchArgument("world", default_value="quad_x", choices=["quad_x", "quad_x_tether", "quad_x_tether_car", "iris"]),

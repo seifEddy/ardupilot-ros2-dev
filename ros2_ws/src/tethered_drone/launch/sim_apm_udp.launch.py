@@ -1,7 +1,7 @@
 """Launch stock MAVROS APM configuration and request telemetry over UDP.
 
-Installed by the robot_description ament_cmake package. Run:
-  ros2 launch robot_description sim_apm_udp.launch.py
+Installed by the tethered_drone ament_cmake package. Run:
+  ros2 launch tethered_drone sim_apm_udp.launch.py
 """
 
 from pathlib import Path
@@ -17,7 +17,7 @@ from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
 
 def generate_launch_description():
     mavros_share = Path(get_package_share_directory("mavros"))
-    package_share = Path(get_package_share_directory("robot_description"))
+    package_share = Path(get_package_share_directory("tethered_drone"))
     defaults = {
         "fcu_url": ("udp://127.0.0.1:14560@", "MAVROS UDP listening endpoint"),
         "namespace": ("", "Optional prefix for the standard mavros namespace"),
@@ -68,7 +68,7 @@ def generate_launch_description():
         output="screen",
     )
     configure_streams = Node(
-        package="robot_description",
+        package="tethered_drone",
         executable="request_streams.py",
         namespace=LaunchConfiguration("namespace"),
         name="stream_setup",

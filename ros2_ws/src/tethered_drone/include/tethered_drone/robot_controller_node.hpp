@@ -1,11 +1,11 @@
-#ifndef SAMPLE_ROBOT_DESCRIPTION__ROBOT_CONTROLLER_NODE_HPP_
-#define SAMPLE_ROBOT_DESCRIPTION__ROBOT_CONTROLLER_NODE_HPP_
+#ifndef SAMPLE_TETHERED_DRONE__ROBOT_CONTROLLER_NODE_HPP_
+#define SAMPLE_TETHERED_DRONE__ROBOT_CONTROLLER_NODE_HPP_
 
 #include <rclcpp/rclcpp.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 
-namespace robot_description
+namespace tethered_drone
 {
 
 /**
@@ -15,10 +15,10 @@ namespace robot_description
  *
  * Sequence: forward (2 s) → rotate (2 s) → forward (2 s) → stop
  */
-class RobotControllerNode : public rclcpp::Node
+class TetheredDroneNode : public rclcpp::Node
 {
 public:
-  explicit RobotControllerNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+  explicit TetheredDroneNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
 private:
   void onJointState(const sensor_msgs::msg::JointState::SharedPtr msg);
@@ -33,6 +33,6 @@ private:
   int    cycle_{0};
 };
 
-}  // namespace robot_description
+}  // namespace tethered_drone
 
 #endif  // SAMPLE_ROBOT_DESCRIPTION__ROBOT_CONTROLLER_NODE_HPP_

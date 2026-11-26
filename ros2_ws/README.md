@@ -1,6 +1,6 @@
 # ROS 2 workspace
 
-`robot_description` provides three entry points for the drone workflow. The combined launch supervises SITL, Gazebo, MAVROS, and the Gazebo bridge. The MAVROS-only launch is also the entry point for a physical flight controller. The bridge-only launch connects to an existing Gazebo instance. The differential-drive example remains available through `spawn_robot.launch.py` and requires its own controller dependencies.
+`tethered_drone` provides three entry points for the drone workflow. The combined launch supervises SITL, Gazebo, MAVROS, and the Gazebo bridge. The MAVROS-only launch is also the entry point for a physical flight controller. The bridge-only launch connects to an existing Gazebo instance. The differential-drive example remains available through `spawn_robot.launch.py` and requires its own controller dependencies.
 
 ## Build
 
@@ -11,16 +11,16 @@ sudo apt install ros-humble-ros-gzharmonic ros-humble-mavros ros-humble-mavros-e
 sudo /opt/ros/humble/lib/mavros/install_geographiclib_datasets.sh
 source /opt/ros/humble/setup.bash
 cd ros2_ws
-colcon build --packages-select robot_description
+colcon build --packages-select tethered_drone
 source install/setup.bash
 ```
 
-If building the differential-drive example, also install its controller dependencies from `src/robot_description/package.xml` using versions compatible with Harmonic. Humble's standard Fortress `ros_gz` packages conflict with the Harmonic packages.
+If building the differential-drive example, also install its controller dependencies from `src/tethered_drone/package.xml` using versions compatible with Harmonic. Humble's standard Fortress `ros_gz` packages conflict with the Harmonic packages.
 
 ## Run the combined simulation
 
 ```bash
-ros2 launch robot_description copter_sim.launch.py mode:=gui
+ros2 launch tethered_drone copter_sim.launch.py mode:=gui
 ```
 
 The default is `mode:=headless world:=quad_x`. Set `world:=quad_x_tether` for the fixed tether station, `world:=quad_x_tether_car` for the mobile Prius station, or `world:=iris` for the original Iris runway. If the ROS install is outside the checkout, pass `sitl_script:=/absolute/path/to/ardupilot_ws/start_copter_sim.sh`. Run a single stack per SITL endpoint.
@@ -39,7 +39,7 @@ ros2 topic echo /gz/camera/rear_depth/camera_info --once
 ## Bridge an existing Gazebo instance
 
 ```bash
-ros2 launch robot_description gazebo_bridge.launch.py world:=quad_x
+ros2 launch tethered_drone gazebo_bridge.launch.py world:=quad_x
 ```
 
 Use the same `world` profile and `GZ_PARTITION` as the running Gazebo instance. The bridge forwards supported Gazebo publications to ROS. Simulation telemetry uses `/gz`, while the standard ROS clock uses `/clock`.
@@ -54,7 +54,7 @@ ROS topic names and message types live in `gazebo_bridge.launch.py`. The install
 If running MAVROS separately with the telemetry bridge, disable MAVROS's own clock bridge.
 
 ```bash
-ros2 launch robot_description sim_apm_udp.launch.py bridge_clock:=false
+ros2 launch tethered_drone sim_apm_udp.launch.py bridge_clock:=false
 ```
 
 ## Run the tether supervisor
@@ -62,13 +62,13 @@ ros2 launch robot_description sim_apm_udp.launch.py bridge_clock:=false
 In one sourced terminal, launch the tethered Quad X.
 
 ```bash
-ros2 launch robot_description copter_sim.launch.py world:=quad_x_tether mode:=gui
+ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether mode:=gui
 ```
 
 In a second sourced terminal, start the supervisor.
 
 ```bash
-ros2 run robot_description tethered_drone_node --ros-args \
+ros2 run tethered_drone tethered_drone_node --ros-args \
   -p use_sim_time:=true -p target_altitude_z:=15.0
 ```
 
@@ -121,7 +121,7 @@ The demo requests a hardcoded takeoff altitude of 10 m above home whenever paid-
 
 ## MAVROS package and namespace troubleshooting
 
-Keep `mavros`, `mavros-extras`, `mavros-msgs`, and `libmavconn` on compatible package versions after installing or restoring ROS packages. A mixed installation can make `mavros_node` exit with a missing message-type-support symbol. Update the related packages together and rebuild `robot_description` against the installed messages.
+Keep `mavros`, `mavros-extras`, `mavros-msgs`, and `libmavconn` on compatible package versions after installing or restoring ROS packages. A mixed installation can make `mavros_node` exit with a missing message-type-support symbol. Update the related packages together and rebuild `tethered_drone` against the installed messages.
 
 ```bash
 sudo apt install ros-humble-mavros ros-humble-mavros-extras \
@@ -149,13 +149,13 @@ The bridge accepts `geometry_msgs/msg/Twist` on `/car/cmd_vel` and publishes `na
 Run the installed ROS node from a sourced interactive terminal.
 
 ```bash
-ros2 run robot_description car_teleop.py
+ros2 run tethered_drone car_teleop.py
 ```
 
 Use W/S for forward/reverse, A/D for forward turns, Z/C for reverse turns, Space to stop, and Q or Ctrl+C to exit. The node sends commands at approximately 20 Hz, restores terminal settings on exit, and sends zero commands after 0.6 s without a key. Terminal key repeat determines how a held key is received. Startup parameters are `speed` (0.5 m/s), `turn_rate` (0.2 rad/s), and `key_timeout` (0.6 s).
 
 ```bash
-ros2 run robot_description car_teleop.py --ros-args \
+ros2 run tethered_drone car_teleop.py --ros-args \
   -p speed:=0.25 -p turn_rate:=0.05 -p key_timeout:=0.6
 ```
 
@@ -164,7 +164,7 @@ Ackermann steering requires translational motion to turn. The car plugin caps sp
 If your ROS CLI lacks the `run` extension, install `ros-humble-ros2run` or execute the ROS node directly after sourcing the workspace.
 
 ```bash
-python3 ~/ardupilot-ros2-dev/ros2_ws/src/robot_description/scripts/car_teleop.py
+python3 ~/ardupilot-ros2-dev/ros2_ws/src/tethered_drone/scripts/car_teleop.py
 ```
 
 ### Run the 15 m to 6 m altitude demo
@@ -174,20 +174,20 @@ Build the package and source ROS plus the overlay in each terminal. Install Plot
 ```bash
 source /opt/ros/humble/setup.bash
 cd ~/ardupilot-ros2-dev/ros2_ws
-colcon build --packages-select robot_description
+colcon build --packages-select tethered_drone
 source install/setup.bash
 ```
 
 In the first terminal, start Gazebo, SITL, MAVROS, and the bridge.
 
 ```bash
-ros2 launch robot_description copter_sim.launch.py world:=quad_x_tether_car mode:=gui
+ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether_car mode:=gui
 ```
 
 In the second terminal, start the aircraft controller. Starting it activates its GUIDED, arming, and takeoff requests. Omitting `target_altitude_z` uses the default 15.0 m target above the moving fairlead. X and Y targets are zero.
 
 ```bash
-ros2 run robot_description tethered_drone_node --ros-args -p use_sim_time:=true
+ros2 run tethered_drone tethered_drone_node --ros-args -p use_sim_time:=true
 ```
 
 In the third terminal, start `car_teleop.py` as shown above.
@@ -211,7 +211,7 @@ The proportional gains are hardcoded at `Kp_xy=0.8` and `Kp_z=1.2` s⁻¹. A mov
 Run only the MAVROS launch, use wall time, and point `fcu_url` at the controller. Substitute the actual serial device and configured baud rate.
 
 ```bash
-ros2 launch robot_description sim_apm_udp.launch.py \
+ros2 launch tethered_drone sim_apm_udp.launch.py \
   fcu_url:=serial:///dev/ttyACM0:115200 use_sim_time:=false bridge_clock:=false
 ```
 

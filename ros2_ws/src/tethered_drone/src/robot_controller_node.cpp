@@ -1,9 +1,9 @@
-#include "robot_description/robot_controller_node.hpp"
+#include "tethered_drone/robot_controller_node.hpp"
 
-namespace robot_description
+namespace tethered_drone
 {
 
-RobotControllerNode::RobotControllerNode(const rclcpp::NodeOptions & options)
+TetheredDroneNode::TetheredDroneNode(const rclcpp::NodeOptions & options)
 : Node("robot_controller_node", options)
 {
   // Publish Twist commands consumed by diff_drive_controller.
@@ -14,17 +14,17 @@ RobotControllerNode::RobotControllerNode(const rclcpp::NodeOptions & options)
   // Subscribe to joint states published by joint_state_broadcaster.
   joint_state_sub_ = this->create_subscription<sensor_msgs::msg::JointState>(
     "/joint_states", 10,
-    std::bind(&RobotControllerNode::onJointState, this, std::placeholders::_1));
+    std::bind(&TetheredDroneNode::onJointState, this, std::placeholders::_1));
 
   // 10 Hz control loop
   control_timer_ = this->create_wall_timer(
     std::chrono::milliseconds(100),
-    std::bind(&RobotControllerNode::controlLoop, this));
+    std::bind(&TetheredDroneNode::controlLoop, this));
 
-  RCLCPP_INFO(get_logger(), "RobotControllerNode started — publishing to /diff_drive_controller/cmd_vel");
+  RCLCPP_INFO(get_logger(), "TetheredDroneNode started — publishing to /diff_drive_controller/cmd_vel");
 }
 
-void RobotControllerNode::onJointState(const sensor_msgs::msg::JointState::SharedPtr msg)
+void TetheredDroneNode::onJointState(const sensor_msgs::msg::JointState::SharedPtr msg)
 {
   for (std::size_t i = 0; i < msg->name.size(); ++i) {
     if (i >= msg->velocity.size()) {
@@ -38,7 +38,7 @@ void RobotControllerNode::onJointState(const sensor_msgs::msg::JointState::Share
   }
 }
 
-void RobotControllerNode::controlLoop()
+void TetheredDroneNode::controlLoop()
 {
   // Each phase is 20 cycles × 100 ms = 2 s
   constexpr int phase_len = 20;
@@ -73,12 +73,12 @@ void RobotControllerNode::controlLoop()
     left_wheel_vel_, right_wheel_vel_);
 }
 
-}  // namespace robot_description
+}  // namespace tethered_drone
 
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<robot_description::RobotControllerNode>());
+  rclcpp::spin(std::make_shared<tethered_drone::TetheredDroneNode>());
   rclcpp::shutdown();
   return 0;
 }

@@ -16,27 +16,27 @@ Follow the [ROS 2 workspace setup](ros2_ws/README.md#build) to build and source 
 - **Iris runway** launches the original Iris model for free flight.
 
   ```bash
-  ros2 launch robot_description copter_sim.launch.py world:=iris mode:=gui
+  ros2 launch tethered_drone copter_sim.launch.py world:=iris mode:=gui
   ```
 
 - **Tethered Quad X** launches the Quad X and its ground station.
 
   ```bash
-  ros2 launch robot_description copter_sim.launch.py world:=quad_x_tether mode:=gui
+  ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether mode:=gui
   ```
 
 - **Mobile tethered Quad X** loads a simplified Prius with a roof-mounted winch and the tethered aircraft.
 
   ```bash
-  ros2 launch robot_description copter_sim.launch.py world:=quad_x_tether_car mode:=gui
+  ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether_car mode:=gui
   ```
 
-  Drive it from another sourced terminal with `ros2 run robot_description car_teleop.py`. See the [mobile station guide](ardupilot_ws/gz_ws/src/ardupilot_gazebo/docs/quad_x_tether_car.md) for controls and state topics.
+  Drive it from another sourced terminal with `ros2 run tethered_drone car_teleop.py`. See the [mobile station guide](ardupilot_ws/gz_ws/src/ardupilot_gazebo/docs/quad_x_tether_car.md) for controls and state topics.
 
 - **Free-flight Quad X** launches the same aircraft in the test field without the tether. This is the default world if you omit `world`.
 
   ```bash
-  ros2 launch robot_description copter_sim.launch.py world:=quad_x mode:=gui
+  ros2 launch tethered_drone copter_sim.launch.py world:=quad_x mode:=gui
   ```
 
 Omit `mode:=gui` for headless rendering. See the [ArduPilot workspace guide](ardupilot_ws/README.md) for standalone Gazebo and SITL commands, MAVProxy setup, and the optional circle-flight demo.

@@ -4,7 +4,7 @@ spawn_robot.launch.py
 Spawns differential-drive robot into a **running** Gazebo Harmonic
 (gz sim) world and brings up the ros2_control stack:
 
-  1. robot_state_publisher  – publishes /robot_description (processed XACRO)
+  1. robot_state_publisher  – publishes /tethered_drone (processed XACRO)
   2. ros_gz_sim create      – spawns the URDF entity in the running gz sim
   3. joint_state_broadcaster spawner   (after 4 s, waits for gz plugin)
   4. diff_drive_controller  spawner    (after 5 s)
@@ -12,8 +12,8 @@ Spawns differential-drive robot into a **running** Gazebo Harmonic
 
 Usage
 ─────
-  ros2 launch robot_description spawn_robot.launch.py
-  ros2 launch robot_description spawn_robot.launch.py x:=2.0 y:=1.0
+  ros2 launch tethered_drone spawn_robot.launch.py
+  ros2 launch tethered_drone spawn_robot.launch.py x:=2.0 y:=1.0
 
 Prerequisites
 ─────────────
@@ -76,12 +76,12 @@ def generate_launch_description():
         description="Entity (robot) name in Gazebo")
 
     # ── XACRO → URDF string ───────────────────────────────────────────────────
-    robot_description_content = ParameterValue(
+    tethered_drone_content = ParameterValue(
         Command([
             PathJoinSubstitution([FindExecutable(name="xacro")]),
             " ",
             PathJoinSubstitution([
-                FindPackageShare("robot_description"),
+                FindPackageShare("tethered_drone"),
                 "urdf", "robot.urdf.xacro",
             ]),
         ]),
@@ -93,7 +93,7 @@ def generate_launch_description():
         package="robot_state_publisher",
         executable="robot_state_publisher",
         output="screen",
-        parameters=[{"robot_description": robot_description_content,
+        parameters=[{"tethered_drone": tethered_drone_content,
                      "use_sim_time": True}],
     )
 
@@ -104,7 +104,7 @@ def generate_launch_description():
         output="screen",
         arguments=[
             "-name",  LaunchConfiguration("robot_name"),
-            "-topic", "robot_description",
+            "-topic", "tethered_drone",
             "-x",     LaunchConfiguration("x"),
             "-y",     LaunchConfiguration("y"),
             "-z",     LaunchConfiguration("z"),
@@ -124,7 +124,7 @@ def generate_launch_description():
         period=7.0,
         actions=[
             Node(
-                package="robot_description",
+                package="tethered_drone",
                 executable="robot_controller_node",
                 output="screen",
                 parameters=[{"use_sim_time": True}],

@@ -1,4 +1,4 @@
-#include "robot_description/winch_supervisor.hpp"
+#include "tethered_drone/winch_supervisor.hpp"
 #include <rclcpp/rclcpp.hpp>
 
 int main(int argc, char **argv)
