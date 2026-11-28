@@ -15,16 +15,21 @@ def start_controller(context):
     # The Humble launch CLI rejects a literally empty argument value.
     if topic == "none":
         topic = ""
+    parameters = [LaunchConfiguration("params_file")]
+    car_params = LaunchConfiguration("car_winch_params_file").perform(context)
+    if topic and car_params != "none":
+        parameters.append(car_params)
+    parameters.append({
+        "station_odometry_topic": ParameterValue(topic, value_type=str),
+        "winch.enabled": ParameterValue(
+            LaunchConfiguration("winch_enabled"), value_type=bool),
+    })
     return [Node(
         package="tethered_drone",
         executable="tethered_drone_node",
         name="controller",
         output="screen",
-        parameters=[LaunchConfiguration("params_file"), {
-            "station_odometry_topic": ParameterValue(topic, value_type=str),
-            "winch.enabled": ParameterValue(
-                LaunchConfiguration("winch_enabled"), value_type=bool),
-        }],
+        parameters=parameters,
     )]
 
 
@@ -33,6 +38,9 @@ def generate_launch_description():
                                "config", "tethered_drone_params.yaml")
     return LaunchDescription([
         DeclareLaunchArgument("params_file", default_value=params_file),
+        DeclareLaunchArgument("car_winch_params_file", default_value=os.path.join(
+            get_package_share_directory("tethered_drone"), "config", "tethered_car_winch_params.yaml"),
+            description="Moving-station speed overrides; use none to keep only params_file"),
         DeclareLaunchArgument("station_odometry_topic", default_value="/car/ground_truth",
                               description="Use none for a fixed station"),
         DeclareLaunchArgument("winch_enabled", default_value="true"),

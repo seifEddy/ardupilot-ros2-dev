@@ -52,6 +52,7 @@ controller:
       kp: 0.6                # m/(N s)
       ki: 0.2                # m/(N s^2)
       integral_limit: 0.5    # m/s
+      # Fixed-station limits. The car launch overlays tethered_car_winch_params.yaml.
       max_payout_speed: 2.0  # m/s, independent of aircraft limits
       max_retract_speed: 2.0 # m/s
       tension_filter_tau: 0.04 # s, independent of position EMA

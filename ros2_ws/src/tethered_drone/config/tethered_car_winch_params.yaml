@@ -1,0 +1,6 @@
+# Loaded after the common controller parameters for a moving station.
+controller:
+  ros__parameters:
+    winch:
+      max_payout_speed: 5.0  # +5 m/s
+      max_retract_speed: 5.0 # -5 m/s minimum command
