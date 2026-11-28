@@ -330,14 +330,14 @@ Run the installed ROS node from a sourced interactive terminal.
 ros2 run tethered_drone car_teleop.py
 ```
 
-Use W/S for forward/reverse, A/D for forward turns, Z/C for reverse turns, Space to stop, and Q or Ctrl+C to exit. The node sends commands at approximately 20 Hz, restores terminal settings on exit, and sends zero commands after 0.6 s without a key. Terminal key repeat determines how a held key is received. Startup parameters are `speed` (0.5 m/s), `turn_rate` (0.2 rad/s), and `key_timeout` (0.6 s).
+Use W/S for forward/reverse, A/D for forward turns, Z/C for reverse turns, Space to stop, and Q or Ctrl+C to exit. The node sends commands at approximately 20 Hz, restores terminal settings on exit, and sends zero commands after 0.6 s without a key. Terminal key repeat determines how a held key is received. Startup parameters are `speed` (3.0 m/s requested linear speed), `turn_rate` (1.0 rad/s requested angular speed), and `key_timeout` (0.6 s).
 
 ```bash
 ros2 run tethered_drone car_teleop.py --ros-args \
   -p speed:=0.25 -p turn_rate:=0.05 -p key_timeout:=0.6
 ```
 
-Ackermann steering requires translational motion to turn. The car plugin caps speed at ±2 m/s and acceleration at ±1 m/s², so a zero command causes deceleration according to that limit. The key timeout runs inside the keyboard node. The car plugin retains its last command if that node terminates without sending a stop.
+Ackermann steering requires translational motion to turn. The car plugin caps speed at ±2 m/s and acceleration at ±1 m/s², so the default 3.0 m/s teleop request is limited to 2 m/s by Gazebo. Steering limits also constrain achievable turns. A zero command causes deceleration according to the acceleration limit. The key timeout runs inside the keyboard node. The car plugin retains its last command if that node terminates without sending a stop.
 
 If your ROS CLI lacks the `run` extension, install `ros-humble-ros2run` or execute the ROS node directly after sourcing the workspace.
 
