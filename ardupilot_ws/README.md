@@ -24,9 +24,9 @@ For simulation with MAVROS and the ROS 2 sensor bridge, use [the combined ROS 2 
 
 The tether world adds an anchored station, driven drum and compliant line to the Quad X test field. The initial payout is 3.0 m. Above that length, automatic take-up applies a gentle winding torque to recover slack. The aircraft can pull cable out when tension overcomes the take-up torque and brake resistance. Explicit length commands temporarily take control of the reel.
 
-The current world uses `takeup_tension=0.25` N, `brake_damping=0.00098` N·m·s/rad, and 2.0 m/s retraction and payout speed limits. Cable stiffness is 10.0 N/m, axial damping is 1.0 N·s/m, and the cable force saturates at 15.0 N. Speed limits cap motion, while torque, damping, cable load, and drum inertia determine the actual response. See the [tether model and measurements](gz_ws/src/ardupilot_gazebo/docs/quad_x_tether.md) for the joint layout, force law, tuning calculations, and winch commands.
+The current world uses `takeup_tension=0.25` N, `brake_damping=0.00098` N·m·s/rad, and 2.0 m/s retraction and payout speed limits. Cable stiffness is 10.0 N/m, axial damping is 1.0 N·s/m, and the cable force saturates at 15.0 N. Passive-mode speed limits cap drum motion. In active mode, speed limits bound requests while finite motor torque, friction, cable load, and inertia determine actual motion; an overloaded drum can be back-driven. See the [tether model and measurements](gz_ws/src/ardupilot_gazebo/docs/quad_x_tether.md) for the joint layout, force law, tuning calculations, and winch commands.
 
-The [ROS 2 tether supervisor](../ros2_ws/README.md#run-the-tether-supervisor) adds station-relative XYZ proportional control through MAVROS velocity targets. Its target altitude is adjustable at runtime with `target_altitude_z` and its X and Y targets are zero.
+The [ROS 2 tether supervisor](../ros2_ws/README.md#run-the-tether-supervisor) adds station-relative XYZ PID control through MAVROS velocity targets. Its target altitude is adjustable at runtime with `target_altitude_z` and its X and Y targets are zero.
 
 ### Rebuild the tether plugin
 
@@ -65,3 +65,9 @@ param set CDEM_START 1
 ```
 
 Mode `1` flies a continuous circle. Mode `2` flies polygon vertices and uses `CDEM_NPTS` for their count. The demo arms, takes off in GUIDED mode, flies the path, and requests LAND at completion. Set `CDEM_DO_RTL=1` to request RTL instead. Set `CDEM_START=0` to cancel and land while the demo is still in control. An operator mode change releases script control. The start flag resets on script startup.
+
+## Active winch development
+
+The `winch` branch adds a torque-limited motor to both tether worlds. Gazebo alone keeps passive brake/take-up behavior. Starting the ROS controller enables independent tension regulation through `/gz/tether/cmd_rate`; aircraft velocity commands are not reduced when the reel saturates. Rebuild the existing `TetherPlugin` library after updating the submodule, even if the startup script can already find it.
+
+See the [active actuator build and model guide](gz_ws/src/ardupilot_gazebo/docs/active_winch.md) and [ROS startup/tuning instructions](../ros2_ws/README.md#active-winch-tension-control). The legacy `/gz/tether/cmd_length` remains an ideal length servo for manual tests after disabling ROS winch control.
