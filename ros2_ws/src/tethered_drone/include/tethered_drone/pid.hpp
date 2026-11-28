@@ -47,10 +47,10 @@ class PID
             previous_measurement_.reset();
         }
 
-        double update(double target, double measurement, double dt)
+        double update(double target, double measurement, double dt, double feedforward = 0.0)
         {
             if (!std::isfinite(target) || !std::isfinite(measurement) ||
-                !std::isfinite(dt) || dt < 0.0)
+                !std::isfinite(dt) || dt < 0.0 || !std::isfinite(feedforward))
             {
                 reset();
                 return 0.0;
@@ -65,7 +65,7 @@ class PID
             }
             previous_measurement_ = measurement;
             const double proportional_and_derivative =
-                parameters_.kp * error + parameters_.kd * derivative_;
+                feedforward + parameters_.kp * error + parameters_.kd * derivative_;
             const double candidate = std::clamp(integral_ + parameters_.ki * error * dt,
                 -parameters_.integral_limit, parameters_.integral_limit);
             const double candidate_output = proportional_and_derivative + candidate;

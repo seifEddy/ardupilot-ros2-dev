@@ -1,20 +1,40 @@
-""" Start the tethered drone controller launch file for the tethered drone system. """
-from logging import config
+"""Start station-relative aircraft PID and independent winch tension control."""
 
-import launch
-import launch_ros.actions
-from ament_index_python.packages import get_package_share_directory
 import os
 
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def start_controller(context):
+    topic = LaunchConfiguration("station_odometry_topic").perform(context)
+    # The Humble launch CLI rejects a literally empty argument value.
+    if topic == "none":
+        topic = ""
+    return [Node(
+        package="tethered_drone",
+        executable="tethered_drone_node",
+        name="controller",
+        output="screen",
+        parameters=[LaunchConfiguration("params_file"), {
+            "station_odometry_topic": ParameterValue(topic, value_type=str),
+            "winch.enabled": ParameterValue(
+                LaunchConfiguration("winch_enabled"), value_type=bool),
+        }],
+    )]
+
+
 def generate_launch_description():
-    srm_share_dir = get_package_share_directory('tethered_drone')
-    params_file = os.path.join(srm_share_dir, 'config', 'tethered_drone_params.yaml')
-    return launch.LaunchDescription([
-        launch_ros.actions.Node(
-            package='tethered_drone',
-            executable='tethered_drone_node',
-            name='controller',
-            output='screen',
-            parameters=[params_file]
-        )
+    params_file = os.path.join(get_package_share_directory("tethered_drone"),
+                               "config", "tethered_drone_params.yaml")
+    return LaunchDescription([
+        DeclareLaunchArgument("params_file", default_value=params_file),
+        DeclareLaunchArgument("station_odometry_topic", default_value="/car/ground_truth",
+                              description="Use none for a fixed station"),
+        DeclareLaunchArgument("winch_enabled", default_value="true"),
+        OpaqueFunction(function=start_controller),
     ])

@@ -66,4 +66,11 @@ ament_target_dependencies(tethered_drone_node
 install(TARGETS tethered_drone_node
   DESTINATION lib/${PROJECT_NAME})
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_winch_controller test/test_winch_controller.cpp)
+  target_include_directories(test_winch_controller PRIVATE include)
+  target_compile_features(test_winch_controller PRIVATE cxx_std_17)
+endif()
+
 ament_package()

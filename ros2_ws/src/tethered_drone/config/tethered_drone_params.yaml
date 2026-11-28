@@ -44,3 +44,15 @@ controller:
         max_velocity: 5.0
         integral_limit: 0.3
         derivative_tau: 0.2
+    # Aircraft feed-forward is bounded by its own PID velocity limits only.
+    station_velocity_feedforward: true
+    winch:
+      enabled: true
+      tension_reference: 0.4  # N
+      kp: 0.6                # m/(N s)
+      ki: 0.2                # m/(N s^2)
+      integral_limit: 0.5    # m/s
+      max_payout_speed: 2.0  # m/s, independent of aircraft limits
+      max_retract_speed: 2.0 # m/s
+      tension_filter_tau: 0.04 # s, independent of position EMA
+      radial_filter_tau: 0.08  # s
