@@ -274,7 +274,7 @@ ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether mode:=gui
 ros2 launch tethered_drone controller.launch.py station_odometry_topic:=none
 ```
 
-To run only the aircraft controller with the passive brake, pass `winch_enabled:=false`. A custom YAML is selected with `params_file:=/absolute/path/to/params.yaml`. Launch arguments override `winch.enabled` and `station_odometry_topic` in that file. Direct execution without YAML defaults to winch disabled, fixed station, and RAW position filtering.
+To run only the aircraft controller with the passive brake, pass `winch_enabled:=false`. A custom YAML is selected with `params_file:=/absolute/path/to/params.yaml`. Launch arguments override `winch.enabled` and `station_odometry_topic` in that file. For a moving station, `tethered_car_winch_params.yaml` is loaded after the main YAML and sets reel command limits to −5/+5 m/s. Edit that file to tune car reel speeds, or pass `car_winch_params_file:=none` to keep the speed settings from your main YAML. Fixed-station launches skip the car overrides and retain −2/+2 m/s. Direct execution without YAML defaults to winch disabled, fixed station, and RAW position filtering.
 
 The node's aircraft loop remains at 10 Hz to preserve the intelligent EMA tuning. The winch loop runs separately at 50 Hz and uses a low-delay tension filter. Both tether worlds now publish at 50 Hz. In active mode the plugin uses motor torque to track cable speed, not the legacy ideal velocity command. Commands expire after 0.5 simulation seconds and return to the passive brake. Clock pauses do not consume that lease.
 
@@ -285,7 +285,7 @@ rate_cmd = radial_rate_filtered + winch.kp * (tension_filtered - tension_referen
 
 Positive rate means payout. The integral uses simulation time and is limited by `winch.integral_limit`. Integration freezes when it would deepen rate saturation or an observed motor tracking shortfall under torque saturation. Invalid/stale inputs, disarmed/non-GUIDED state, and clock discontinuities reset and release only the winch loop. The active loop uses raw tension through its own time-constant filter; `/gz/tether/tension_corrected` remains a separate measurement diagnostic.
 
-All `winch.*` settings except the fixed timer period are available in YAML; controller gains, filters, reference and speed limits can be tuned at runtime. Defaults are reference 0.4 N, Kp 0.6 m/(N s), Ki 0.2 m/(N s²), integral limit 0.5 m/s, speeds ±2 m/s, tension filter 0.04 s, and radial filter 0.08 s. Keep ROS and SDF command limits consistent when tuning. The aircraft's ±5 m/s limits remain independent.
+All `winch.*` settings except the fixed timer period are available in YAML; controller gains, filters, reference and speed limits can be tuned at runtime. Defaults are reference 0.4 N, Kp 0.6 m/(N s), Ki 0.2 m/(N s²), integral limit 0.5 m/s, speeds ±2 m/s for the fixed station and ±5 m/s for the car, tension filter 0.04 s, and radial filter 0.08 s. Keep ROS and SDF command limits consistent when tuning. The aircraft's ±5 m/s limits remain independent. Reel torque and acceleration limits are unchanged, so raising command limits does not guarantee immediate tracking at the new speed. Restart Gazebo to reload the mobile world and rebuild/source the ROS package to install the new YAML; the C++ plugin does not need rebuilding for this SDF change.
 
 ```bash
 ros2 param set /controller winch.tension_reference 0.5
