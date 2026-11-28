@@ -8,6 +8,7 @@
 
 #include "tethered_drone/estimator.hpp"
 #include "tethered_drone/pid.hpp"
+#include "tethered_drone/winch_controller.hpp"
 
 #include <rclcpp/rclcpp.hpp>
 #include <geometry_msgs/msg/point.hpp>
@@ -22,6 +23,7 @@
 #include <mavros_msgs/srv/set_mode.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <std_msgs/msg/float64.hpp>
+#include <std_msgs/msg/bool.hpp>
 
 class WinchSupervisor : public rclcpp::Node
 {
@@ -87,6 +89,12 @@ class WinchSupervisor : public rclcpp::Node
         void subscribe_to_tether(const std::string &topic, Received<Message> &raw,
             Received<Message> &corrected, bool wrap_angle = false);
         std::optional<geometry_msgs::msg::Vector3> relative_velocity() const;
+        std::optional<geometry_msgs::msg::Vector3> station_velocity() const;
+        std::optional<geometry_msgs::msg::Vector3> aircraft_attachment_rotation_velocity() const;
+        void control_winch();
+        void release_winch();
+        WinchController::Parameters winch_parameters(
+            const std::vector<rclcpp::Parameter> &updates = {}) const;
         bool publish_setpoint(mavros_msgs::msg::PositionTarget &setpoint);
 
         void reset_pid();
@@ -95,6 +103,18 @@ class WinchSupervisor : public rclcpp::Node
         std::array<PID, 3> position_pid_;
         std::optional<rclcpp::Time> last_control_time_;
         rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr pid_parameter_callback_;
+
+        WinchController winch_controller_;
+        rclcpp::TimerBase::SharedPtr winch_timer_;
+        std::optional<rclcpp::Time> last_winch_time_;
+        std::shared_ptr<const std_msgs::msg::Float64> last_winch_tension_;
+        bool winch_active_{false};
+        Received<std_msgs::msg::Bool> motor_saturated_;
+        Received<std_msgs::msg::Float64> motor_torque_;
+        rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr winch_rate_pub_;
+        rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr winch_release_pub_;
+        std::array<rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr, 5> winch_diagnostics_;
+        rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr winch_limited_pub_;
 
         QuadTelemetry quad_;
         TetherTelemetry tether_;

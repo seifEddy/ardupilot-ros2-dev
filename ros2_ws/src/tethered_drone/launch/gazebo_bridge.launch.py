@@ -55,8 +55,11 @@ def configure_bridge(context):
         for name in (
             "length", "range", "extension", "payout_rate", "tension",
             "azimuth", "elevation", "drum_load_torque",
+            "motor_torque", "motor_integral", "rate_target",
         ):
             mappings.append((f"/tether/{name}", f"/gz/tether/{name}", "std_msgs/msg/Float64", "Double"))
+        for name in ("motor_saturated", "rate_active"):
+            mappings.append((f"/tether/{name}", f"/gz/tether/{name}", "std_msgs/msg/Bool", "Boolean"))
         mappings.append(("/tether/anchor_force", "/gz/tether/anchor_force", "geometry_msgs/msg/Vector3", "Vector3d"))
 
     if mobile:
@@ -71,6 +74,10 @@ def configure_bridge(context):
     if tethered:
         arguments.append("/tether/cmd_length@std_msgs/msg/Float64]gz.msgs.Double")
         remappings.append(("/tether/cmd_length", "/gz/tether/cmd_length"))
+        arguments.append("/tether/cmd_rate@std_msgs/msg/Float64]gz.msgs.Double")
+        remappings.append(("/tether/cmd_rate", "/gz/tether/cmd_rate"))
+        arguments.append("/tether/cmd_release@std_msgs/msg/Bool]gz.msgs.Boolean")
+        remappings.append(("/tether/cmd_release", "/gz/tether/cmd_release"))
 
     if mobile:
         arguments.append("/model/tether_car/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist")

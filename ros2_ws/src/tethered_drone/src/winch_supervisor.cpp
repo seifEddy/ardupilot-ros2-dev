@@ -99,6 +99,19 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
         if (!PID::valid(this->pid_parameters(axis)))
             throw std::invalid_argument("Invalid PID parameters for " + std::string(axis));
     }
+    this->declare_parameter<bool>("station_velocity_feedforward", true);
+    this->declare_parameter<bool>("winch.enabled", false);
+    const WinchController::Parameters defaults;
+    this->declare_parameter<double>("winch.tension_reference", defaults.tension_reference);
+    this->declare_parameter<double>("winch.kp", defaults.kp);
+    this->declare_parameter<double>("winch.ki", defaults.ki);
+    this->declare_parameter<double>("winch.integral_limit", defaults.integral_limit);
+    this->declare_parameter<double>("winch.max_payout_speed", defaults.max_payout_speed);
+    this->declare_parameter<double>("winch.max_retract_speed", defaults.max_retract_speed);
+    this->declare_parameter<double>("winch.tension_filter_tau", defaults.tension_filter_tau);
+    this->declare_parameter<double>("winch.radial_filter_tau", defaults.radial_filter_tau);
+    if (!WinchController::valid(this->winch_parameters()))
+        throw std::invalid_argument("Invalid winch controller parameters");
     pid_parameter_callback_ = this->add_on_set_parameters_callback(
         [this](const std::vector<rclcpp::Parameter> &updates)
         {
@@ -109,6 +122,8 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
                 for (const auto &axis : {"x", "y", "z"})
                     if (!PID::valid(this->pid_parameters(axis, updates)))
                         result.successful = false;
+                if (!WinchController::valid(this->winch_parameters(updates)))
+                    result.successful = false;
             }
             catch (const rclcpp::ParameterTypeException &)
             {
@@ -116,7 +131,8 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
             }
             if (!result.successful)
                 result.reason = "PID gains, integral limit and derivative tau must be finite and "
-                    "nonnegative; velocity limits must straddle zero.";
+                    "nonnegative; velocity limits must straddle zero. Winch tension and speeds "
+                    "must be positive, and winch gains, limits and filter times nonnegative.";
             return result;
         });
     rcl_interfaces::msg::ParameterDescriptor filter_descriptor;
@@ -136,9 +152,10 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
         ema_alpha_ = intelligent_alpha;
         position_estimator_ = std::make_unique<Estimator<geometry_msgs::msg::Vector3>>(
             filter_type_, intelligent_alpha, false, lag);
-        if (!station_odometry_topic_.empty())
-            this->subscribe_to(station_odometry_topic_, station_odometry_);
     }
+    // Station velocity is also needed by the winch and aircraft feed-forward.
+    if (!station_odometry_topic_.empty())
+        this->subscribe_to(station_odometry_topic_, station_odometry_);
 
 
     this->subscribe_to(mavros + "/state", quad_.state);
@@ -157,6 +174,20 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     this->subscribe_to_tether(tether + "/elevation", tether_.elevation, corrected_tether_.elevation);
     this->subscribe_to_tether(tether + "/drum_load_torque", tether_.drum_load_torque, corrected_tether_.drum_load_torque);
     this->subscribe_to_tether(tether + "/anchor_force", tether_.anchor_force, corrected_tether_.anchor_force);
+
+    this->subscribe_to(tether + "/motor_saturated", motor_saturated_);
+    this->subscribe_to(tether + "/motor_torque", motor_torque_);
+    winch_rate_pub_ = this->create_publisher<std_msgs::msg::Float64>(tether + "/cmd_rate", 1);
+    winch_release_pub_ = this->create_publisher<std_msgs::msg::Bool>(tether + "/cmd_release", 1);
+    const std::array<std::string, 5> diagnostics{
+        "tension_filtered", "radial_rate", "tension_error", "integral", "motor_torque"};
+    for (std::size_t i = 0; i < diagnostics.size(); ++i)
+        winch_diagnostics_[i] = this->create_publisher<std_msgs::msg::Float64>(
+            tether + "/winch/" + diagnostics[i], 1);
+    winch_limited_pub_ = this->create_publisher<std_msgs::msg::Bool>(
+        tether + "/winch/limited", 1);
+    winch_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
+        std::bind(&WinchSupervisor::control_winch, this));
 
     local_setpoint_pub_ = this->create_publisher<PositionTarget>(
         mavros + "/setpoint_raw/local", 1);
@@ -257,13 +288,129 @@ std::optional<geometry_msgs::msg::Vector3> WinchSupervisor::relative_velocity() 
         return velocity;
     if (!fresh(station_odometry_))
         return std::nullopt;
-    const auto station = attachment_velocity(*station_odometry_.message, {0.0, 0.0, 1.82});
+    const auto station = this->station_velocity();
     if (!station)
         return std::nullopt;
     velocity->x -= station->x;
     velocity->y -= station->y;
     velocity->z -= station->z;
     return velocity;
+}
+
+std::optional<geometry_msgs::msg::Vector3> WinchSupervisor::station_velocity() const
+{
+    if (station_odometry_topic_.empty())
+        return geometry_msgs::msg::Vector3{};
+    const double age = (this->now() - station_odometry_.received_at).seconds();
+    if (!station_odometry_.message || age < 0 || age > 0.5)
+        return std::nullopt;
+    return attachment_velocity(*station_odometry_.message, {0.0, 0.0, 1.82});
+}
+
+std::optional<geometry_msgs::msg::Vector3>
+WinchSupervisor::aircraft_attachment_rotation_velocity() const
+{
+    if (!quad_.odometry.message)
+        return std::nullopt;
+    const double age = (this->now() - quad_.odometry.received_at).seconds();
+    if (age < 0 || age > 0.5)
+        return std::nullopt;
+    auto rotation_only = *quad_.odometry.message;
+    rotation_only.twist.twist.linear = geometry_msgs::msg::Vector3{};
+    return attachment_velocity(rotation_only, {-0.08, 0.0, -0.06});
+}
+
+WinchController::Parameters WinchSupervisor::winch_parameters(
+    const std::vector<rclcpp::Parameter> &updates) const
+{
+    const auto value = [this, &updates](const std::string &name)
+    {
+        const auto key = "winch." + name;
+        for (const auto &parameter : updates)
+            if (parameter.get_name() == key)
+                return parameter.as_double();
+        return this->get_parameter(key).as_double();
+    };
+    return {value("tension_reference"), value("kp"), value("ki"), value("integral_limit"),
+        value("max_payout_speed"), value("max_retract_speed"),
+        value("tension_filter_tau"), value("radial_filter_tau")};
+}
+
+void WinchSupervisor::release_winch()
+{
+    if (winch_active_)
+    {
+        std_msgs::msg::Bool release;
+        release.data = true;
+        winch_release_pub_->publish(release);
+    }
+    winch_active_ = false;
+    winch_controller_.reset();
+    last_winch_time_.reset();
+    last_winch_tension_.reset();
+}
+
+void WinchSupervisor::control_winch()
+{
+    const auto time = this->now();
+    const auto fresh = [&time](const auto &sample)
+    {
+        const double age = (time - sample.received_at).seconds();
+        return sample.message && age >= 0 && age <= 0.25;
+    };
+    const auto position = relative_position(tether_);
+    const auto velocity = this->relative_velocity();
+    const double odometry_age = (time - quad_.odometry.received_at).seconds();
+    if (!this->get_parameter("winch.enabled").as_bool() || !this->guided_and_armed() ||
+        !fresh(tether_.range) || !fresh(tether_.azimuth) || !fresh(tether_.elevation) ||
+        !fresh(tether_.tension) || !fresh(tether_.payout_rate) || !fresh(motor_saturated_) ||
+        !position || !velocity || odometry_age < 0 || odometry_age > 0.5 ||
+        !std::isfinite(tether_.tension.message->data) ||
+        !std::isfinite(tether_.payout_rate.message->data))
+    {
+        this->release_winch();
+        return;
+    }
+    const double range = std::hypot(std::hypot(position->x, position->y), position->z);
+    if (range < 0.1)
+    {
+        this->release_winch();
+        return;
+    }
+    double dt = last_winch_time_ ? (time - *last_winch_time_).seconds() : 0.0;
+    if (last_winch_time_ && dt == 0)
+        return;
+    if (dt < 0 || dt > 0.25)
+    {
+        this->release_winch();
+        return;
+    }
+    // Consume each tension sample once. Keep the rate-command lease alive between samples.
+    if (last_winch_tension_ != tether_.tension.message)
+    {
+        const double radial_rate = (position->x * velocity->x + position->y * velocity->y +
+            position->z * velocity->z) / range;
+        winch_controller_.update(this->winch_parameters(), tether_.tension.message->data,
+            radial_rate, tether_.payout_rate.message->data, motor_saturated_.message->data, dt);
+        last_winch_time_ = time;
+        last_winch_tension_ = tether_.tension.message;
+    }
+    const auto &output = winch_controller_.output();
+    std_msgs::msg::Float64 command;
+    command.data = output.command;
+    winch_rate_pub_->publish(command);
+    winch_active_ = true;
+    const std::array<double, 5> values{output.tension, output.radial_rate,
+        output.error, output.integral, motor_torque_.message ? motor_torque_.message->data : 0.0};
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        std_msgs::msg::Float64 message;
+        message.data = values[i];
+        winch_diagnostics_[i]->publish(message);
+    }
+    std_msgs::msg::Bool limited;
+    limited.data = output.limited;
+    winch_limited_pub_->publish(limited);
 }
 
 bool WinchSupervisor::fcu_connected() const
@@ -502,10 +649,25 @@ void WinchSupervisor::hover_above_drum_at()
     const std::array<std::string, 3> axes{"x", "y", "z"};
     for (std::size_t i = 0; i < axes.size(); ++i)
         position_pid_[i].set_parameters(this->pid_parameters(axes[i]));
+    geometry_msgs::msg::Vector3 feedforward;
+    if (this->get_parameter("station_velocity_feedforward").as_bool())
+    {
+        const auto station = this->station_velocity();
+        const auto rotation = this->aircraft_attachment_rotation_velocity();
+        if (!station || !rotation)
+        {
+            this->reset_pid();
+            this->publish_local_velocity(geometry_msgs::msg::Vector3{});
+            return;
+        }
+        feedforward.x = station->x - rotation->x;
+        feedforward.y = station->y - rotation->y;
+        feedforward.z = station->z - rotation->z;
+    }
     geometry_msgs::msg::Vector3 velocity_pid_control;
-    velocity_pid_control.x = position_pid_[0].update(0.0, corrected_position->x, dt);
-    velocity_pid_control.y = position_pid_[1].update(0.0, corrected_position->y, dt);
-    velocity_pid_control.z = position_pid_[2].update(relative_altitude_m, corrected_position->z, dt);
+    velocity_pid_control.x = position_pid_[0].update(0.0, corrected_position->x, dt, feedforward.x);
+    velocity_pid_control.y = position_pid_[1].update(0.0, corrected_position->y, dt, feedforward.y);
+    velocity_pid_control.z = position_pid_[2].update(relative_altitude_m, corrected_position->z, dt, feedforward.z);
     if (!this->publish_local_velocity(velocity_pid_control))
         this->reset_pid();
 }
