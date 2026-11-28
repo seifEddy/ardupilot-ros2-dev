@@ -17,8 +17,8 @@ from rclpy.signals import SignalHandlerOptions
 class CarTeleop(Node):
     def __init__(self):
         super().__init__("car_teleop")
-        self.speed = self.declare_parameter("speed", 0.5).value
-        self.turn_rate = self.declare_parameter("turn_rate", 0.2).value
+        self.speed = self.declare_parameter("speed", 3.0).value
+        self.turn_rate = self.declare_parameter("turn_rate", 1.0).value
         self.key_timeout = self.declare_parameter("key_timeout", 0.6).value
         for name, value in (("speed", self.speed), ("turn_rate", self.turn_rate),
                             ("key_timeout", self.key_timeout)):
