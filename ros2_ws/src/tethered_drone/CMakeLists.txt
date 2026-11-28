@@ -10,6 +10,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp      REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(tf2 REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(mavros_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -58,6 +59,7 @@ ament_target_dependencies(tethered_drone_node
   rclcpp
   rcl_interfaces
   tf2
+  tf2_geometry_msgs
   geometry_msgs
   mavros_msgs
   nav_msgs

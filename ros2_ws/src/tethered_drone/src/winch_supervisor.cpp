@@ -11,6 +11,8 @@
 #include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <tf2/LinearMath/Quaternion.h>
 #include <tf2/LinearMath/Vector3.h>
+#include <tf2/utils.hpp>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 namespace
 {
@@ -452,9 +454,34 @@ bool WinchSupervisor::publish_local_velocity(const geometry_msgs::msg::Vector3 &
         return false;
     }
     PositionTarget setpoint;
-    setpoint.type_mask = ignore_acceleration_and_yaw |
-        PositionTarget::IGNORE_PX | PositionTarget::IGNORE_PY | PositionTarget::IGNORE_PZ;
+    // Default to zero yaw rate, including fixed stations or unavailable car orientation.
+    setpoint.type_mask =
+        (ignore_acceleration_and_yaw |
+         PositionTarget::IGNORE_PX |
+         PositionTarget::IGNORE_PY |
+         PositionTarget::IGNORE_PZ) &
+        ~PositionTarget::IGNORE_YAW_RATE;
     setpoint.velocity = velocity_enu_mps;
+    setpoint.yaw_rate = 0.0;
+    if (!station_odometry_topic_.empty() && station_odometry_.message)
+    {
+        const double age = (this->now() - station_odometry_.received_at).seconds();
+        const auto &orientation = station_odometry_.message->pose.pose.orientation;
+        const std::array<double, 4> values{
+            orientation.x, orientation.y, orientation.z, orientation.w};
+        tf2::Quaternion rotation;
+        tf2::fromMsg(orientation, rotation);
+        const double norm_squared = rotation.length2();
+        if (age >= 0.0 && age <= 0.5 &&
+            std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); }) &&
+            std::isfinite(norm_squared) && norm_squared > 1e-12)
+        {
+            rotation.normalize();
+            setpoint.yaw = tf2::getYaw(rotation);
+            setpoint.type_mask |= PositionTarget::IGNORE_YAW_RATE;
+            setpoint.type_mask &= ~PositionTarget::IGNORE_YAW;
+        }
+    }
     return this->publish_setpoint(setpoint);
 }
 
