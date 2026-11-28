@@ -68,15 +68,15 @@ ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether mode:=gui
 In a second sourced terminal, start the supervisor.
 
 ```bash
-ros2 launch tethered_drone controller.launch.py
+ros2 launch tethered_drone controller.launch.py station_odometry_topic:=none
 ```
 
-Use `ros2 node info /controller` from another sourced terminal to inspect the connections. Starting this node activates the station-relative position-control demo. Its 100 ms wall timer requests GUIDED mode and arming, then requests takeoff before publishing XYZ velocity commands. Run this demo with the tethered SITL stack and give it ownership of the flight setpoints. The Gazebo plugin handles automatic reel take-up and payout. Tension-aware aircraft control is a future step.
+Use `ros2 node info /controller` from another sourced terminal to inspect the connections. Starting this node activates the station-relative position-control demo. Its 100 ms wall timer requests GUIDED mode and arming, then requests takeoff before publishing XYZ velocity commands. Run this demo with the tethered SITL stack and give it ownership of the flight setpoints. The Gazebo plugin starts in passive brake/take-up mode. The controller launch also enables a separate 50 Hz winch tension loop with radial-motion feed-forward. Aircraft and winch rate limits are independent.
 
 - **Aircraft telemetry** comes from MAVROS `state`, `extended_state`, `estimator_status`, `local_position/odom`, `local_position/velocity_local`, and `global_position/rel_alt`. Odometry provides the local pose and body-frame twist. `velocity_local` provides world-frame velocity for climb and line-direction calculations.
 - **Winch telemetry** comes from `/gz/tether/` and includes length, range, extension, payout rate, tension, azimuth, elevation, drum load torque, and anchor force. Length and payout rate are the drum observables the controller needs. Angles and force use Gazebo world axes. Use the latest received samples and their local receipt times from `tether_telemetry()` and `quad_telemetry()`. The scalar tether messages carry no source timestamp.
 - **Flight commands** use `publish_local_position()` or `publish_local_velocity()`. Both send to `/mavros/setpoint_raw/local` and require a recent connected, armed `GUIDED` state. Supply metres or metres per second in the MAVROS local **ENU** frame. MAVROS converts to MAVLink NED. A controller must periodically resend velocity targets and should be the only source of flight setpoints while it is active. See [ArduCopter Guided commands](https://ardupilot.org/dev/docs/copter-commands-in-guided-mode.html).
-- **Winch commands** use `publish_winch_length()` to send a target in metres to `/gz/tether/cmd_length`. Gazebo applies the configured travel limits.
+- **Winch commands** use `/gz/tether/cmd_rate` in m/s for the finite-torque motor and `/gz/tether/cmd_release` (`Bool`, true) to restore the passive brake. `publish_winch_length()` retains the legacy ideal length servo on `/gz/tether/cmd_length`. Disable active ROS winch control before publishing manual commands.
 - **Flight services** use `request_mode()`, `request_arm()`, `request_takeoff()`, and `request_land()`. Takeoff uses altitude in metres above home and requires armed `GUIDED`. These methods return an optional asynchronous request handle. An empty result means the request was not sent. Check the service response and confirm flight state through telemetry before advancing. Poll futures from a timer without blocking the executor.
 
 The default endpoint prefixes are `/mavros` and `/gz/tether`. Override them with the `mavros_namespace` and `tether_namespace` parameters using absolute names without a trailing slash. Gazebo world and MAVROS local frames have independent origins. A controller combining their positions must align the frames first.
@@ -156,7 +156,7 @@ The first valid sample initializes the estimate from `p_predicted`. `lag` is an 
 
 Velocity comes from `/mavros/local_position/odom`. Body-frame linear and angular velocities are rotated using the odometry pose orientation. The aircraft attachment offset `(-0.08, 0, -0.06)` m contributes its rotational velocity. For the mobile station, `station_odometry_topic` supplies car odometry and the fairlead offset `(0, 0, 1.82)` m contributes its rotational velocity. The predictor uses aircraft attachment velocity minus fairlead velocity. These offsets match the current Quad X and Prius models. World and MAVROS ENU axes must be aligned.
 
-An empty station odometry topic represents a fixed anchor. A configured topic requires station velocity as well as aircraft velocity. Missing, invalid, or older-than-three-second odometry falls back to EMA with zero lead and a throttled warning. Message ages are used to check velocity freshness. Filter selection and station-topic selection are startup settings.
+An empty station odometry topic represents a fixed anchor. A configured topic requires station velocity as well as aircraft velocity. Missing or invalid odometry falls back to EMA with zero lead and a throttled warning. Aircraft odometry has a three-second freshness check for this predictor; the shared station-velocity helper requires station odometry within 0.5 s. Active winch control additionally requires aircraft odometry within 0.5 s. Message ages are used to check velocity freshness. Filter selection and station-topic selection are startup settings.
 
 Alpha must be finite and in `(0, 1]`. Lag must be finite and nonnegative. Valid live changes apply at the next position correction while retaining history. Invalid live values retain the previous valid filter coefficient or horizon.
 
@@ -182,7 +182,7 @@ D_i = low_pass(−(position_corrected_i − previous_position_i) / dt)
 v_i = clamp(kp_i × error_i + I_i + kd_i × D_i, min_velocity_i, max_velocity_i)
 ```
 
-The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead. Three independent position PID loops produce world ENU velocity commands. ArduPilot's inner velocity and attitude controllers track those commands in GUIDED mode. X and Y targets stay at zero.
+The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead. Three independent position PID loops produce world ENU velocity commands. With `station_velocity_feedforward=true`, the controller adds the station attachment velocity and subtracts the aircraft attachment's rotational velocity to command the aircraft body centre. Feed-forward participates in the aircraft's own velocity saturation and anti-windup. ArduPilot's inner velocity and attitude controllers track these commands in GUIDED mode. X and Y targets stay at zero.
 
 Tune each axis under `pid.x`, `pid.y`, and `pid.z` in `src/tethered_drone/config/tethered_drone_params.yaml`. Each has `kp` [s⁻¹], `ki` [s⁻²], `kd` [dimensionless], `min_velocity` and `max_velocity` [m/s], `integral_limit` [m/s], and `derivative_tau` [s]. The initial gains are X/Y `(0.8, 0.12, 0.3)` and Z `(0.7, 0.04, 0.15)`. X/Y velocity limits are ±5 m/s; Z is −5 to +5 m/s. The X/Y integral contributions are limited to ±1.0 m/s and Z to ±0.3 m/s. The derivative time constant is 0.2 s. These are starting values for this simulation, and require retuning if the aircraft, tether, filtering, or update rate changes.
 
@@ -254,6 +254,68 @@ ros2 service list | grep -E 'mavros/(set_mode|cmd/arming)'
 
 A state-topic publisher confirms that the ROS interface is present. Its `connected` field confirms the MAVLink heartbeat connection. The supervisor also requires tether length and anchor-force messages before attempting mode or arming requests. Arming can still be rejected while the estimator and sensors initialize. Read `/mavros/statustext/recv` for the FCU reason. During the isolated startup check, `Arm: Accels inconsistent` cleared after settling and a subsequent request succeeded.
 
+## Active winch tension control
+
+Build the new Gazebo plugin before running the controller; the startup script only auto-builds a missing library, so an existing older library must be rebuilt explicitly. Use the [motor build instructions](../ardupilot_ws/gz_ws/src/ardupilot_gazebo/docs/active_winch.md#build-and-tests), then rebuild/source this ROS workspace.
+
+For the mobile station, start the stack and then the controller in separate sourced terminals:
+
+```bash
+ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether_car mode:=gui
+ros2 launch tethered_drone controller.launch.py
+```
+
+For a fixed station, select `none` for the station odometry topic:
+
+```bash
+ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether mode:=gui
+ros2 launch tethered_drone controller.launch.py station_odometry_topic:=none
+```
+
+To run only the aircraft controller with the passive brake, pass `winch_enabled:=false`. A custom YAML is selected with `params_file:=/absolute/path/to/params.yaml`. Launch arguments override `winch.enabled` and `station_odometry_topic` in that file. Direct execution without YAML defaults to winch disabled, fixed station, and RAW position filtering.
+
+The node's aircraft loop remains at 10 Hz to preserve the intelligent EMA tuning. The winch loop runs separately at 50 Hz and uses a low-delay tension filter. Both tether worlds now publish at 50 Hz. In active mode the plugin uses motor torque to track cable speed, not the legacy ideal velocity command. Commands expire after 0.5 simulation seconds and return to the passive brake. Clock pauses do not consume that lease.
+
+```text
+radial_rate = unit(relative_position) dot relative_attachment_velocity
+rate_cmd = radial_rate_filtered + winch.kp * (tension_filtered - tension_reference) + I
+```
+
+Positive rate means payout. The integral uses simulation time and is limited by `winch.integral_limit`. Integration freezes when it would deepen rate saturation or an observed motor tracking shortfall under torque saturation. Invalid/stale inputs, disarmed/non-GUIDED state, and clock discontinuities reset and release only the winch loop. The active loop uses raw tension through its own time-constant filter; `/gz/tether/tension_corrected` remains a separate measurement diagnostic.
+
+All `winch.*` settings except the fixed timer period are available in YAML; controller gains, filters, reference and speed limits can be tuned at runtime. Defaults are reference 0.4 N, Kp 0.6 m/(N s), Ki 0.2 m/(N s²), integral limit 0.5 m/s, speeds ±2 m/s, tension filter 0.04 s, and radial filter 0.08 s. Keep ROS and SDF command limits consistent when tuning. The aircraft's ±5 m/s limits remain independent.
+
+```bash
+ros2 param set /controller winch.tension_reference 0.5
+ros2 param set /controller winch.kp 0.6
+ros2 param set /controller winch.ki 0.2
+ros2 param set /controller winch.enabled false
+ros2 param set /controller winch.enabled true
+ros2 param set /controller station_velocity_feedforward false
+```
+
+For manual motor tests, disable the ROS winch first. Repeated messages keep its command lease alive:
+
+```bash
+ros2 param set /controller winch.enabled false
+ros2 topic pub --rate 50 /gz/tether/cmd_rate std_msgs/msg/Float64 '{data: 0.2}'
+# Stop the publisher; passive mode resumes after the command timeout.
+ros2 topic pub --once /gz/tether/cmd_release std_msgs/msg/Bool '{data: true}'
+```
+
+Plot `/gz/tether/cmd_rate`, `payout_rate`, `rate_target`, `tension`, `motor_torque`, `motor_integral`, `motor_saturated`, and `rate_active`. Outer-loop diagnostics are `/gz/tether/winch/tension_filtered`, `radial_rate`, `tension_error`, `integral`, `motor_torque`, and `limited`. The actuator flags report actual mode and torque saturation; `winch/limited` reports outer rate saturation or motor anti-windup. Motor diagnostics are published without synthetic measurement noise.
+
+The current cable is massless and straight with unilateral spring-damper tension. A motor overload can back-drive the drum beyond commanded speed. A speed mismatch is deliberately allowed and can lose tension during rapid descent. Cable weight, catenary estimation, and a trajectory governor are not implemented. The plugin's `max_tension` remains a force-model clamp, not a cable-breakage model.
+
+```bash
+colcon test --packages-select tethered_drone --event-handlers console_direct+
+colcon test-result --verbose
+```
+
+The mobile SITL validation exercised takeoff, the altitude step, car drive/stop, runtime enable/disable, command timeout, and manual release. The fixed-station ROS test verified launch selection and independent aircraft commands above reel speed. Mean measured tension in the final five seconds of each flight phase was approximately 0.40 N for the 0.4 N reference; transient slack remains possible. Details are recorded in the active winch guide.
+
+The [active winch design guide](../ardupilot_ws/gz_ws/src/ardupilot_gazebo/docs/active_winch.md) describes actuator physics, telemetry, limits, and references.
+
 ## Mobile winch car
 
 The `quad_x_tether_car` world adds a simplified Prius with a roof-mounted winch and the tethered Quad X. The car retains the source body and wheel visuals, with a single body collision, rigid rear-wheel mounts, and front steering. The station base is attached to the car chassis by `station_mount_joint`, a fixed joint. The drum remains free to rotate about `drum_joint`. The fairlead is at `(0, 0, 1.82)` m in the car frame, and the tether plugin evaluates the moving anchor's pose and velocity every physics step.
@@ -320,7 +382,7 @@ The [mobile demo GIF](../README.md#mobile-car-tracking-and-altitude-step) shows 
 
 ### Current controller assumptions (Needs some LOVE)
 
-Position PID gains and per-axis velocity limits are configurable in YAML and at runtime. A moving car can still produce tracking lag because the controller uses relative-position feedback without car-velocity feed-forward. Its target altitude is relative to the fairlead, and its takeoff service requests 10 m above home through the length-based gate described above. Tether sample availability, finite range/angle checks, and sample-age rejection are implemented. Service-response sequencing and a flight-state machine remain further development steps. The controller does not yet implement tension-aware navigation or reel control.
+Position PID gains and per-axis velocity limits are configurable in YAML and at runtime. Station-velocity feed-forward reduces following offsets, while position PID corrects residual error. Its target altitude is relative to the fairlead, and its takeoff service requests 10 m above home through the length-based gate described above. Tether sample availability, finite range/angle checks, and sample-age rejection are implemented. Service-response sequencing and a flight-state machine remain further development steps. The winch has independent tension control. There is no speed-feasibility guard between aircraft and winch: faster aircraft motion is allowed to produce reel saturation, slack, or increased tension. Anti-windup bounds integrals; it does not make an infeasible motion feasible. Cable mass, physical sag, and cable-shape-aware estimation remain future work.
 
 ## Connect MAVROS to a physical flight controller
 
