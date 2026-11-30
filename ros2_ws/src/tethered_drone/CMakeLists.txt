@@ -68,8 +68,18 @@ ament_target_dependencies(tethered_drone_node
 install(TARGETS tethered_drone_node
   DESTINATION lib/${PROJECT_NAME})
 
+add_executable(car_dead_reckoning_node src/car_dead_reckoning_node.cpp)
+target_include_directories(car_dead_reckoning_node PRIVATE include)
+target_compile_features(car_dead_reckoning_node PRIVATE cxx_std_17)
+ament_target_dependencies(car_dead_reckoning_node rclcpp rcl_interfaces nav_msgs)
+install(TARGETS car_dead_reckoning_node DESTINATION lib/${PROJECT_NAME})
+
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_car_dead_reckoning test/test_car_dead_reckoning.cpp)
+  target_include_directories(test_car_dead_reckoning PRIVATE include)
+  target_compile_features(test_car_dead_reckoning PRIVATE cxx_std_17)
+  ament_target_dependencies(test_car_dead_reckoning nav_msgs)
   add_executable(tune_yaw_controller EXCLUDE_FROM_ALL test/tune_yaw_controller.cpp)
   target_include_directories(tune_yaw_controller PRIVATE include)
   target_compile_features(tune_yaw_controller PRIVATE cxx_std_17)

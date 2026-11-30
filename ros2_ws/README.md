@@ -141,7 +141,7 @@ controller:
       alpha: 0.075
       lag: 0.1
     # Use an empty string for a fixed station.
-    station_odometry_topic: "/car/ground_truth"
+    station_odometry_topic: "/car/state"
 ```
 
 The algorithm reconstructs raw Cartesian relative position from tether range, azimuth, and elevation, propagates it over the configured lag horizon, then applies EMA to that predicted measurement.
@@ -262,7 +262,7 @@ field is ignored. The outgoing rate is also visible on
 `/mavros/setpoint_raw/local/yaw_rate`. A stopped controller leaves historical
 samples in plotting buffers; check topic activity and flight state too.
 
-Tune each axis under `pid.x`, `pid.y`, and `pid.z` in `src/tethered_drone/config/tethered_drone_params.yaml`. Each has `kp` [s⁻¹], `ki` [s⁻²], `kd` [dimensionless], `min_velocity` and `max_velocity` [m/s], `integral_limit` [m/s], and `derivative_tau` [s]. The current gains are X/Y `(0.6, 0.04, 0.15)` and Z `(0.7, 0.01, 0.15)`. X/Y velocity limits are ±5 m/s; Z is −5 to +5 m/s. The X/Y integral contributions are limited to ±0.4 m/s and Z to ±0.1 m/s. Derivative time constants are 0.25 s for X/Y and 0.2 s for Z. These are starting values for this simulation, and require retuning if the aircraft, tether, filtering, or update rate changes.
+Tune each axis under `pid.x`, `pid.y`, and `pid.z` in `src/tethered_drone/config/tethered_drone_params.yaml`. Each has `kp` [s⁻¹], `ki` [s⁻²], `kd` [dimensionless], `min_velocity` and `max_velocity` [m/s], `integral_limit` [m/s], and `derivative_tau` [s]. The current YAML gains `(kp, ki, kd)` are X `(0.6, 0.004, 0.15)`, Y `(0.6, 0.002, 0.15)`, and Z `(0.7, 0.02, 0.15)`. The integral gains were retuned with noisy car velocity and dead reckoning; the historical headless results below predate this retuning. X/Y velocity limits are ±5 m/s; Z is −5 to +5 m/s. The X/Y integral contributions are limited to ±0.4 m/s and Z to ±0.1 m/s. Derivative time constants are 0.25 s for X/Y and 0.2 s for Z. These are starting values for this simulation, and require retuning if the aircraft, tether, filtering, or update rate changes.
 
 The derivative uses measured position to avoid a derivative kick on a target step. It is smoothed with `alpha_D = dt / (derivative_tau + dt)`. Integration freezes when it would push an output further into saturation, and can unwind when the error reverses. Setting `ki` or `kd` to zero disables that contribution. Limits apply independently per axis, so the combined horizontal speed can reach √2 times the axis limit.
 
@@ -366,7 +366,7 @@ A state-topic publisher confirms that the ROS interface is present. Its `connect
 ### Car state prediction and aircraft preview
 
 `include/tethered_drone/car_state_predictor.hpp` owns the car subscriptions: the
-configured `station_odometry_topic` (normally `/car/ground_truth`, `Odometry`) and
+configured `station_odometry_topic` (normally `/car/state`, `Odometry`) and
 `car_prediction.command_topic` (normally `/car/cmd_vel`, `Twist`). The supervisor
 also uses that same measured odometry for station velocity, tether prediction,
 and yaw following. A fixed station (`station_odometry_topic:=none`) has no car
@@ -524,6 +524,36 @@ The [active winch design guide](../ardupilot_ws/gz_ws/src/ardupilot_gazebo/docs/
 ## Mobile winch car
 
 The `quad_x_tether_car` world adds a simplified Prius with a roof-mounted winch and the tethered Quad X. The car retains the source body and wheel visuals, with a single body collision, rigid rear-wheel mounts, and front steering. The station base is attached to the car chassis by `station_mount_joint`, a fixed joint. The drum remains free to rotate about `drum_joint`. The fairlead is at `(0, 0, 1.82)` m in the car frame, and the tether plugin evaluates the moving anchor's pose and velocity every physics step.
+
+The car controller and its short-horizon predictor use `/car/state` (`nav_msgs/msg/Odometry`), produced by `car_dead_reckoning_node` from noisy velocity. `/car/ground_truth` remains the clean world-frame reference for plots and error analysis, while `/car/odom` remains Ackermann wheel odometry with its independent local origin.
+
+The mobile bridge starts the dead-reckoning node automatically. The data flow is:
+
+1. Gazebo's second `OdometryPublisher` publishes `/model/tether_car/state`, with zero-mean Gaussian velocity noise configured by `<gaussian_noise>0.2</gaussian_noise>` in `models/tether_car/model.sdf`.
+2. The bridge exposes that raw measurement as `/car/state_raw`. Its pose is still clean, but each linear velocity component has standard deviation 0.2 m/s and each angular component has standard deviation 0.2 rad/s, at 30 Hz.
+3. `car_dead_reckoning_node` takes the first pose only to initialize X, Y, heading, and height in `world`. Subsequent poses are ignored. It averages successive body-frame X/Y velocities and yaw rates, integrates their circular arc over the simulation timestamp interval, and publishes `/car/state`. The body's X/Y motion is rotated into world coordinates using the integrated heading, rather than true heading. Height stays at its initial value, and roll, pitch, vertical speed, and roll/pitch rates are zero because this is a planar car model.
+
+Velocity and yaw-rate errors therefore accumulate into position and heading drift; the pose is not independently perturbed or corrected toward ground truth. Zero-mean noise gives random drift, which can reverse direction rather than increasing monotonically. No velocity bias is added. The short-horizon car predictor still previews commands starting from the latest integrated state; it does not remove that accumulated error.
+
+Set `<gaussian_noise>` to `0.0` to disable the injected velocity noise, then restart Gazebo. Integration error may still remain. Noise does not change physics or car commands. Harmonic's built-in option exposes one shared standard deviation for all velocity components and leaves raw pose clean; see the [Gazebo implementation](https://github.com/gazebosim/gz-sim/blob/gz-sim8/src/systems/odometry_publisher/OdometryPublisher.cc). The planar integrator uses X/Y linear velocity and Z angular velocity only.
+
+The node uses message timestamps, so pausing Gazebo does not accumulate wall-clock motion. Duplicate timestamps are ignored; a backward timestamp reinitializes from the new raw pose after a simulation reset. Restarting the node also starts a new integration history. Non-finite planar velocities and changes to frame IDs during integration are rejected. Pose is expressed in `world`; twist remains in `car/chassis`. Covariance is not propagated: zero arrays do not represent confidence in the drifting state. Clean and noisy Gazebo publishers use separate covariance and TF topics, and no estimated TF is broadcast by this node.
+
+To select clean input or inspect the measured and integrated states:
+
+```bash
+ros2 launch tethered_drone controller.launch.py station_odometry_topic:=/car/ground_truth
+ros2 topic echo /car/state_raw --once
+ros2 topic echo /car/state --once
+```
+
+For standalone use outside the mobile bridge launch:
+
+```bash
+ros2 run tethered_drone car_dead_reckoning_node --ros-args -p use_sim_time:=true
+```
+
+Its startup parameters are `input_topic` (default `/car/state_raw`) and `output_topic` (default `/car/state`). Run one instance per output topic. Historical tracking results above used clean car state and predate dead reckoning. Rebuild/source the ROS package and restart the bridge and controller to use this path. No custom Gazebo plugin compilation is required.
 
 The bridge accepts `geometry_msgs/msg/Twist` on `/car/cmd_vel` and publishes `nav_msgs/msg/Odometry` on `/car/odom` and `/car/ground_truth`, plus `sensor_msgs/msg/JointState` on `/car/joint_states`. Odometry uses a local `car/odom` frame. Ground truth uses `world` and includes the car spawn offset. Existing drone and tether topics are available in the same profile. To bridge a separately started mobile world, use `gazebo_bridge.launch.py world:=quad_x_tether_car`.
 
