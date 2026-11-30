@@ -35,6 +35,7 @@ class CarStatePredictor
             double max_speed{2.0};
             double max_acceleration{1.0};
             double max_steering{0.5};
+            double max_steering_rate{1.0}; // Virtual steering slew limit [rad/s].
         };
 
         struct Received
@@ -71,6 +72,8 @@ class CarStatePredictor
                 "car_prediction.max_acceleration", model_.max_acceleration, startup);
             model_.max_steering = node_.declare_parameter<double>(
                 "car_prediction.max_steering", model_.max_steering, startup);
+            model_.max_steering_rate = node_.declare_parameter<double>(
+                "car_prediction.max_steering_rate", model_.max_steering_rate, startup);
             if (!valid(model_))
                 throw std::invalid_argument("Invalid car prediction model parameters");
             parameter_callback_ = node_.add_on_set_parameters_callback(
@@ -121,11 +124,12 @@ class CarStatePredictor
 
         static bool valid(const Parameters &p)
         {
-            const std::array<double, 5> values{p.wheelbase, p.rear_axle_offset,
-                p.max_speed, p.max_acceleration, p.max_steering};
+            const std::array<double, 6> values{p.wheelbase, p.rear_axle_offset,
+                p.max_speed, p.max_acceleration, p.max_steering, p.max_steering_rate};
             return std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); }) &&
                 p.wheelbase > 0 && p.rear_axle_offset >= 0 && p.max_speed > 0 &&
-                p.max_acceleration > 0 && p.max_steering > 0 && p.max_steering < 1.5707963267948966;
+                p.max_acceleration > 0 && p.max_steering > 0 && p.max_steering < 1.5707963267948966 &&
+                p.max_steering_rate > 0;
         }
 
         static std::optional<Prediction> predict(const nav_msgs::msg::Odometry &measured,
@@ -134,8 +138,9 @@ class CarStatePredictor
             const auto &pose = measured.pose.pose;
             const auto &q = pose.orientation;
             const double speed = measured.twist.twist.linear.x;
-            const std::array<double, 10> values{pose.position.x, pose.position.y, pose.position.z,
-                q.x, q.y, q.z, q.w, speed, command.linear.x, command.angular.z};
+            const double yaw_rate = measured.twist.twist.angular.z;
+            const std::array<double, 11> values{pose.position.x, pose.position.y, pose.position.z,
+                q.x, q.y, q.z, q.w, speed, yaw_rate, command.linear.x, command.angular.z};
             if (!valid(p) || !valid_horizon(horizon) ||
                 !std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); }))
                 return std::nullopt;
@@ -153,24 +158,49 @@ class CarStatePredictor
             double roll, pitch, yaw;
             tf2::Matrix3x3(rotation).getRPY(roll, pitch, yaw);
             // Twist commands are forward speed and yaw rate, not steering angle.
-            const double steering = std::abs(command.linear.x) > 1e-6 ?
+            const double target_steering = std::abs(command.linear.x) > 1e-6 ?
                 std::clamp(std::atan(p.wheelbase * command.angular.z / command.linear.x),
                     -p.max_steering, p.max_steering) : 0.0;
-            const double curvature = std::tan(steering) / p.wheelbase;
+            // Infer current virtual steering from measured motion. Avoid amplifying
+            // yaw-rate noise through division by a nearly stationary forward speed.
+            const double initial_steering = std::abs(speed) >= 0.1 ?
+                std::clamp(std::atan(p.wheelbase * yaw_rate / speed),
+                    -p.max_steering, p.max_steering) : 0.0;
+            const auto steering_at = [&](double t)
+            {
+                return initial_steering + std::clamp(target_steering - initial_steering,
+                    -p.max_steering_rate * t, p.max_steering_rate * t);
+            };
             const double target_speed = std::clamp(command.linear.x, -p.max_speed, p.max_speed);
             const double ramp = std::min(horizon, std::abs(target_speed - speed) / p.max_acceleration);
             const double acceleration = target_speed > speed ? p.max_acceleration : -p.max_acceleration;
             const double future_speed = speed + acceleration * ramp;
-            const double distance = speed * ramp + 0.5 * acceleration * ramp * ramp +
-                target_speed * (horizon - ramp);
-            const double future_yaw = yaw + curvature * distance;
-            // Integrate the rear axle, then transform back to the chassis origin.
-            // Constant steering makes this circular-arc integration exact even
-            // while forward speed ramps toward the commanded speed.
-            const double dx = std::abs(curvature) > 1e-9 ?
-                (std::sin(future_yaw) - std::sin(yaw)) / curvature : distance * std::cos(yaw);
-            const double dy = std::abs(curvature) > 1e-9 ?
-                (std::cos(yaw) - std::cos(future_yaw)) / curvature : distance * std::sin(yaw);
+            const auto distance_at = [&](double t)
+            {
+                const double ramp_time = std::min(t, ramp);
+                return speed * ramp_time + 0.5 * acceleration * ramp_time * ramp_time +
+                    target_speed * (t - ramp_time);
+            };
+            // Steering varies during the preview. Integrate short rear-axle arcs
+            // using midpoint steering; speed-ramp distance remains analytic.
+            const int steps = static_cast<int>(std::ceil(horizon / 0.01));
+            const double step = horizon / steps;
+            double future_yaw = yaw, dx = 0.0, dy = 0.0;
+            for (int i = 0; i < steps; ++i)
+            {
+                const double start = i * step, end = (i + 1) * step;
+                const double distance = distance_at(end) - distance_at(start);
+                const double curvature = std::tan(steering_at(0.5 * (start + end))) / p.wheelbase;
+                const double next_yaw = future_yaw + curvature * distance;
+                dx += std::abs(curvature) > 1e-9 ?
+                    (std::sin(next_yaw) - std::sin(future_yaw)) / curvature :
+                    distance * std::cos(future_yaw);
+                dy += std::abs(curvature) > 1e-9 ?
+                    (std::cos(future_yaw) - std::cos(next_yaw)) / curvature :
+                    distance * std::sin(future_yaw);
+                future_yaw = next_yaw;
+            }
+            const double future_curvature = std::tan(steering_at(horizon)) / p.wheelbase;
             Prediction result;
             result.state.header = measured.header;
             result.state.header.stamp = rclcpp::Time(measured.header.stamp) +
@@ -185,8 +215,8 @@ class CarStatePredictor
             future_rotation.setRPY(roll, pitch, future_yaw);
             result.state.pose.pose.orientation = tf2::toMsg(future_rotation);
             result.state.twist.twist.linear.x = future_speed;
-            result.state.twist.twist.linear.y = future_speed * curvature * p.rear_axle_offset;
-            result.state.twist.twist.angular.z = future_speed * curvature;
+            result.state.twist.twist.linear.y = future_speed * future_curvature * p.rear_axle_offset;
+            result.state.twist.twist.angular.z = future_speed * future_curvature;
             const auto offset_change = tf2::quatRotate(future_rotation, tf2::Vector3(0, 0, 1.82)) -
                 tf2::quatRotate(rotation, tf2::Vector3(0, 0, 1.82));
             result.displacement.x = result.state.pose.pose.position.x - pose.position.x + offset_change.x();

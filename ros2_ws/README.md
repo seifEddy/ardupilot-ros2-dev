@@ -373,33 +373,45 @@ and yaw following. A fixed station (`station_odometry_topic:=none`) has no car
 subscriptions and no preview contribution.
 
 This is a short-horizon kinematic predictor, not a Kalman filter. Every control
-update starts again from the latest measured chassis pose and body-forward speed.
-Assuming constant commanded steering over the horizon, it uses the no-slip
-[bicycle model](https://control.ros.org/humble/doc/ros2_controllers/doc/mobile_robot_kinematics.html#car-like-bicycle-model):
+update starts from the latest measured chassis pose, body-forward speed, and
+body yaw rate. Initial virtual steering is inferred from measured motion:
 
 ```text
-steering = clamp(atan(wheelbase * cmd.angular.z / cmd.linear.x), +/- max_steering)
+initial_steering = clamp(atan(wheelbase * measured.angular.z / measured.linear.x), +/- max_steering)
+target_steering = clamp(atan(wheelbase * cmd.angular.z / cmd.linear.x), +/- max_steering)
 x_dot_rear = speed * cos(yaw)
 y_dot_rear = speed * sin(yaw)
 yaw_dot = speed * tan(steering) / wheelbase
 ```
 
-A zero forward command sets steering to zero; the model cannot spin in place.
-Signed speed handles reversing without adding pi to the car heading. Forward
-speed ramps from the measured value toward the bounded command using the car's
-acceleration limit. The predictor integrates the resulting travel distance and
-circular arc analytically, including braking distance. It converts between the
-chassis and rear-axle origins using `rear_axle_offset`, then accounts for the
-rotated `(0, 0, 1.82)` m fairlead offset. Chassis Z, roll and pitch are held fixed;
-the preview contribution is XY only. Steering dynamics, tyre slip, suspension,
-terrain prediction and covariance propagation are not modeled.
+This uses the no-slip
+[bicycle model](https://control.ros.org/humble/doc/ros2_controllers/doc/mobile_robot_kinematics.html#car-like-bicycle-model).
+Below 0.1 m/s measured forward-speed magnitude, initial steering is set to zero
+because yaw-rate noise divided by near-zero speed is unreliable. Steering-joint
+positions are not subscribed to; steering is an estimate from measured motion.
+A zero forward command requests zero target steering, while predicted steering
+moves toward that target at `car_prediction.max_steering_rate` instead of
+straightening instantly. The model cannot spin in place. Signed speed handles
+reversing without adding pi to the heading.
 
-The configured horizon is **0.5 s**. Startup model parameters match the current car:
-wheelbase 2.86 m, rear axle 1.45 m behind the chassis origin, maximum speed 2 m/s,
-acceleration/braking 1 m/s² and virtual steering limit 0.5 rad. A teleop request of
-3 m/s therefore does not cause prediction at an instantly achieved 3 m/s. These
-are approximate virtual-bicycle dynamics, not a full reproduction of Gazebo's
-individual-wheel steering and servos.
+Forward speed ramps from its measured value toward the bounded command using
+the acceleration/braking limit. Rear-axle motion is integrated in steps of at
+most 10 ms with midpoint steering and analytic speed-ramp distance. The result
+is converted back to the chassis origin using `rear_axle_offset`, then accounts
+for the rotated `(0, 0, 1.82)` m fairlead offset. A stop command during a turn
+therefore predicts continued turning while braking and straightening. A zero
+preview horizon preserves the measured pose and twist unchanged. Chassis Z,
+roll and pitch stay fixed; the preview contribution is XY only.
+
+The configured horizon is **0.5 s**. Startup geometry and speed limits match the
+current car: wheelbase 2.86 m, rear axle 1.45 m behind the chassis origin,
+maximum speed 2 m/s, acceleration/braking 1 m/s² and virtual steering limit
+0.5 rad. The new `max_steering_rate` defaults to **1.0 rad/s**, is configurable in
+YAML, and requires restarting the controller. This is an approximate virtual
+steering response, not a measured or identified Gazebo servo rate. A teleop
+request of 3 m/s does not predict an instantly achieved 3 m/s. Individual-wheel
+steering, tyre slip, suspension, terrain and covariance propagation are not modeled.
+Historical tracking validation above predates this steering-response change.
 
 The aircraft's existing relative-position PID and measured station-velocity
 feed-forward remain. The default velocity preview adds only the predicted change in horizontal
