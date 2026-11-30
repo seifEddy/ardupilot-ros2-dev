@@ -134,3 +134,26 @@ TEST(CarPrediction, PreviewContributionUsesAircraftSaturationAndAntiwindup)
         EXPECT_DOUBLE_EQ(pid.update(1, 0, .1, 5 + preview), 5);
     EXPECT_DOUBLE_EQ(pid.update(0, 0, .1, 0), 0);
 }
+
+TEST(CarPrediction, FutureVelocityRemovesConstantSpeedLeadBias)
+{
+    const auto steady = CarStatePredictor::predict(state(2), command(2), .5, model);
+    ASSERT_TRUE(steady);
+    // Straight-line preview is a difference of future and current world velocity.
+    EXPECT_DOUBLE_EQ(steady->state.twist.twist.linear.x - 2, 0);
+    const auto braking = CarStatePredictor::predict(state(2), command(0), .5, model);
+    ASSERT_TRUE(braking);
+    EXPECT_NEAR(braking->state.twist.twist.linear.x - 2, -.5, 1e-12);
+}
+
+TEST(CarPrediction, ZeroHorizonPreservesMeasuredVelocityDuringSteeringChanges)
+{
+    auto measured = state(1);
+    measured.twist.twist.linear.y = .1;
+    measured.twist.twist.angular.z = .25;
+    const auto result = CarStatePredictor::predict(measured, command(1, -.2), 0, model);
+    ASSERT_TRUE(result);
+    EXPECT_DOUBLE_EQ(result->state.twist.twist.linear.y, .1);
+    EXPECT_DOUBLE_EQ(result->state.twist.twist.angular.z, .25);
+    EXPECT_DOUBLE_EQ(result->displacement.x, 0);
+}

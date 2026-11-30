@@ -9,15 +9,16 @@ controller:
       # The first valid measurement initializes the estimate directly.
       alpha: 0.075
     intelligent_ema:
-      alpha: 0.075
+      alpha: 0.05
       # Prediction horizon / estimated smoothing lag, in seconds.
-      lag: 1.2
+      lag: 1.9
     # Empty for a fixed station. Use /car/ground_truth for the mobile station.
     station_odometry_topic: "/car/ground_truth"
     # Command-driven planar bicycle preview; no Kalman filter or noise estimation.
     car_prediction:
       enabled: true
-      horizon: 0.3             # s; live-tunable in [0, 2], zero disables the lead
+      velocity_feedforward: true # predicted-minus-measured station velocity
+      horizon: 0.5             # s; live-tunable in [0, 2], zero disables the lead
       command_topic: "/car/cmd_vel"
       # Startup model settings matching tether_car/model.sdf.
       wheelbase: 2.86          # m
@@ -26,34 +27,46 @@ controller:
       max_acceleration: 1.0    # m/s^2, also used when braking
       max_steering: 0.5        # rad
     target_altitude_z: 15.0
+    # Car heading -> aircraft yaw rate; live-tunable, ROS ENU conventions.
+    yaw:
+      enabled: true
+      # Headless Gazebo/SITL turning candidate; measured reference-rate D term.
+      kp: 0.8                 # 1/s
+      ki: 0.015               # 1/s^2
+      kd: 1.0                 # dimensionless, filtered heading-rate error
+      integral_limit: 0.08    # rad/s, bounds the integral contribution
+      derivative_tau: 0.2     # s
+      acceleration_feedforward: 0.8 # s, measured yaw-rate lag compensation
+      max_rate: 0.9           # rad/s, about 52 deg/s; caps feedback + feed-forward
+      rate_feedforward: true # add measured car angular Z (planar approximation)
     # Position PID -> velocity [m/s]. Gains kp [1/s], ki [1/s^2], kd [dimensionless].
     # Integral limit bounds the I contribution [m/s]; derivative_tau is in seconds.
-    # Initial gains tested with INTELLIGENT_EMA alpha 0.075 and lag 1.2 s.
+    # Headless turning tuning: INTELLIGENT_EMA alpha 0.05 and lag 1.9 s.
     # These parameters can also be changed at runtime through /controller.
     pid:
       x:
-        kp: 0.8
-        ki: 0.12
-        kd: 0.3
-        min_velocity: -5.0
-        max_velocity: 5.0
-        integral_limit: 1.0
-        derivative_tau: 0.2
-      y:
-        kp: 0.8
-        ki: 0.12
-        kd: 0.3
-        min_velocity: -5.0
-        max_velocity: 5.0
-        integral_limit: 1.0
-        derivative_tau: 0.2
-      z:
-        kp: 0.7
+        kp: 0.6
         ki: 0.04
         kd: 0.15
         min_velocity: -5.0
         max_velocity: 5.0
-        integral_limit: 0.3
+        integral_limit: 0.4
+        derivative_tau: 0.25
+      y:
+        kp: 0.6
+        ki: 0.04
+        kd: 0.15
+        min_velocity: -5.0
+        max_velocity: 5.0
+        integral_limit: 0.4
+        derivative_tau: 0.25
+      z:
+        kp: 0.7
+        ki: 0.01
+        kd: 0.15
+        min_velocity: -5.0
+        max_velocity: 5.0
+        integral_limit: 0.1
         derivative_tau: 0.2
     # Aircraft feed-forward is bounded by its own PID velocity limits only.
     station_velocity_feedforward: true

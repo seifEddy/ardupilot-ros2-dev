@@ -10,6 +10,7 @@
 #include "tethered_drone/estimator.hpp"
 #include "tethered_drone/pid.hpp"
 #include "tethered_drone/winch_controller.hpp"
+#include "tethered_drone/yaw_controller.hpp"
 
 #include <rclcpp/rclcpp.hpp>
 #include <geometry_msgs/msg/point.hpp>
@@ -97,6 +98,18 @@ class WinchSupervisor : public rclcpp::Node
         WinchController::Parameters winch_parameters(
             const std::vector<rclcpp::Parameter> &updates = {}) const;
         bool publish_setpoint(mavros_msgs::msg::PositionTarget &setpoint);
+
+        YawController::Parameters yaw_parameters(
+            const std::vector<rclcpp::Parameter> &updates = {}) const;
+        std::array<rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr, 9> yaw_diagnostics_;
+        rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr yaw_valid_pub_;
+
+        void reset_yaw();
+        YawController yaw_controller_;
+        bool yaw_rate_feedforward_{true};
+        rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr car_preview_velocity_pub_;
+        std::optional<rclcpp::Time> last_yaw_time_;
+        rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr yaw_limited_pub_;
 
         void reset_pid();
         PID::Parameters pid_parameters(const std::string &axis,
