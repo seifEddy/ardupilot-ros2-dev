@@ -65,6 +65,7 @@ def configure_bridge(context):
     if mobile:
         mappings.extend([
             ("/model/tether_car/odometry", "/car/odom", "nav_msgs/msg/Odometry", "Odometry"),
+            ("/model/tether_car/state", "/car/state_raw", "nav_msgs/msg/Odometry", "Odometry"),
             ("/model/tether_car/ground_truth", "/car/ground_truth", "nav_msgs/msg/Odometry", "Odometry"),
             ("/model/tether_car/joint_state", "/car/joint_states", "sensor_msgs/msg/JointState", "Model"),
         ])
@@ -83,7 +84,7 @@ def configure_bridge(context):
         arguments.append("/model/tether_car/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist")
         remappings.append(("/model/tether_car/cmd_vel", "/car/cmd_vel"))
 
-    return [Node(
+    nodes = [Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
         name="gazebo_telemetry_bridge",
@@ -91,6 +92,15 @@ def configure_bridge(context):
         remappings=remappings,
         output="screen",
     )]
+    if mobile:
+        nodes.append(Node(
+            package="tethered_drone",
+            executable="car_dead_reckoning_node",
+            name="car_dead_reckoning",
+            parameters=[{"use_sim_time": True}],
+            output="screen",
+        ))
+    return nodes
 
 
 def generate_launch_description():

@@ -41,8 +41,8 @@ def generate_launch_description():
         DeclareLaunchArgument("car_winch_params_file", default_value=os.path.join(
             get_package_share_directory("tethered_drone"), "config", "tethered_car_winch_params.yaml"),
             description="Moving-station speed overrides; use none to keep only params_file"),
-        DeclareLaunchArgument("station_odometry_topic", default_value="/car/ground_truth",
-                              description="Use none for a fixed station"),
+        DeclareLaunchArgument("station_odometry_topic", default_value="/car/state",
+                              description="Car state input; use /car/ground_truth for clean state or none for a fixed station"),
         DeclareLaunchArgument("winch_enabled", default_value="true"),
         OpaqueFunction(function=start_controller),
     ])
