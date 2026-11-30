@@ -78,7 +78,7 @@ class WinchSupervisor : public rclcpp::Node
         PendingRequest<mavros_msgs::srv::CommandBool> request_arm(bool arm);
         PendingRequest<mavros_msgs::srv::CommandTOL> request_takeoff(float relative_altitude_m);
         PendingRequest<mavros_msgs::srv::CommandTOL> request_land();
-        void hover_above_drum_at();
+        void follow_station_at();
         // create an rclcpp Timer for periodically controlling the relative position above the drum
         rclcpp::TimerBase::SharedPtr control_timer_;
 

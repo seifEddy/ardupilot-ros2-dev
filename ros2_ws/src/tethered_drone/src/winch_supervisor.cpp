@@ -205,9 +205,9 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     takeoff_client_ = this->create_client<mavros_msgs::srv::CommandTOL>(mavros + "/cmd/takeoff");
     land_client_ = this->create_client<mavros_msgs::srv::CommandTOL>(mavros + "/cmd/land");
 
-    // Attach the control timer to this->hover_above_drum_at
+    // Attach the control timer to this->follow_station_at
     control_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(100), std::bind(&WinchSupervisor::hover_above_drum_at, this)
+        std::chrono::milliseconds(100), std::bind(&WinchSupervisor::follow_station_at, this)
     );
 
     // Initialize demo station position
@@ -580,12 +580,13 @@ void WinchSupervisor::reset_pid()
     last_control_time_.reset();
 }
 
-void WinchSupervisor::hover_above_drum_at()
+void WinchSupervisor::follow_station_at()
 {
     // Use corrected range and angles to calculate world ENU velocity commands.
     // This velocity can then be used to publish a local velocity setpoint to:
     //   -  Regulate the quad's XY position by minimizing the XY position error.
-    //   -  Control its altitude relative to the drum.
+    //   -  Control its altitude relative to the station.
+    //   - TODO: predict future station position and adjust accordingly.
     const double relative_altitude_m = this->get_parameter("target_altitude_z").as_double();
     if (!std::isfinite(relative_altitude_m) || relative_altitude_m <= 0.5)
     {
