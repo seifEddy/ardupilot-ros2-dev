@@ -101,6 +101,18 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
         if (!PID::valid(this->pid_parameters(axis)))
             throw std::invalid_argument("Invalid PID parameters for " + std::string(axis));
     }
+    this->declare_parameter<bool>("yaw.enabled", true);
+    const YawController::Parameters yaw_defaults;
+    this->declare_parameter<double>("yaw.kp", yaw_defaults.kp);
+    this->declare_parameter<double>("yaw.ki", yaw_defaults.ki);
+    this->declare_parameter<double>("yaw.kd", yaw_defaults.kd);
+    this->declare_parameter<double>("yaw.integral_limit", yaw_defaults.integral_limit);
+    this->declare_parameter<double>("yaw.derivative_tau", yaw_defaults.derivative_tau);
+    this->declare_parameter<double>("yaw.max_rate", yaw_defaults.max_rate);
+    this->declare_parameter<bool>("yaw.rate_feedforward", true);
+    this->declare_parameter<double>("yaw.acceleration_feedforward", yaw_defaults.acceleration_feedforward);
+    if (!YawController::valid(this->yaw_parameters()))
+        throw std::invalid_argument("Invalid yaw controller parameters");
     this->declare_parameter<bool>("station_velocity_feedforward", true);
     this->declare_parameter<bool>("winch.enabled", false);
     const WinchController::Parameters defaults;
@@ -124,6 +136,8 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
                 for (const auto &axis : {"x", "y", "z"})
                     if (!PID::valid(this->pid_parameters(axis, updates)))
                         result.successful = false;
+                if (!YawController::valid(this->yaw_parameters(updates)))
+                    result.successful = false;
                 if (!WinchController::valid(this->winch_parameters(updates)))
                     result.successful = false;
             }
@@ -134,7 +148,10 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
             if (!result.successful)
                 result.reason = "PID gains, integral limit and derivative tau must be finite and "
                     "nonnegative; velocity limits must straddle zero. Winch tension and speeds "
-                    "must be positive, and winch gains, limits and filter times nonnegative.";
+                    "must be positive, and winch gains, limits and filter times nonnegative. "
+                    "Yaw gains, integral limit and derivative tau must be finite and nonnegative, "
+                    "yaw acceleration feed-forward must be finite and nonnegative, "
+                    "and max_rate finite and positive.";
             return result;
         });
     rcl_interfaces::msg::ParameterDescriptor filter_descriptor;
@@ -158,6 +175,8 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     // The predictor owns the station state and command subscriptions.
     // Measured station velocity still drives the winch and intelligent EMA.
     car_predictor_ = std::make_unique<CarStatePredictor>(*this, station_odometry_topic_);
+    car_preview_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(
+        "/car/prediction_velocity", 1);
 
 
     this->subscribe_to(mavros + "/state", quad_.state);
@@ -190,6 +209,15 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
         tether + "/winch/limited", 1);
     winch_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
         std::bind(&WinchSupervisor::control_winch, this));
+
+    const std::array<std::string, 9> yaw_diagnostics{
+        "reference", "measurement", "error", "rate_command",
+        "proportional", "integral", "derivative", "feedforward", "reference_acceleration"};
+    for (std::size_t i = 0; i < yaw_diagnostics.size(); ++i)
+        yaw_diagnostics_[i] = this->create_publisher<std_msgs::msg::Float64>(
+            tether + "/yaw/" + yaw_diagnostics[i], 1);
+    yaw_valid_pub_ = this->create_publisher<std_msgs::msg::Bool>(tether + "/yaw/valid", 1);
+    yaw_limited_pub_ = this->create_publisher<std_msgs::msg::Bool>(tether + "/yaw/limited", 1);
 
     local_setpoint_pub_ = this->create_publisher<PositionTarget>(
         mavros + "/setpoint_raw/local", 1);
@@ -450,6 +478,7 @@ bool WinchSupervisor::publish_local_velocity(const geometry_msgs::msg::Vector3 &
     if (!std::isfinite(velocity_enu_mps.x) || !std::isfinite(velocity_enu_mps.y) ||
         !std::isfinite(velocity_enu_mps.z))
     {
+        this->reset_yaw();
         return false;
     }
     PositionTarget setpoint;
@@ -462,27 +491,103 @@ bool WinchSupervisor::publish_local_velocity(const geometry_msgs::msg::Vector3 &
         ~PositionTarget::IGNORE_YAW_RATE;
     setpoint.velocity = velocity_enu_mps;
     setpoint.yaw_rate = 0.0;
-    const auto &station = car_predictor_->odometry();
-    if (!station_odometry_topic_.empty() && station.message)
+    const auto heading = [](const geometry_msgs::msg::Quaternion &orientation) -> std::optional<double>
     {
-        const double age = (this->now() - station.received_at).seconds();
-        const auto &orientation = station.message->pose.pose.orientation;
         const std::array<double, 4> values{
             orientation.x, orientation.y, orientation.z, orientation.w};
+        if (!std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); }))
+            return std::nullopt;
         tf2::Quaternion rotation;
         tf2::fromMsg(orientation, rotation);
         const double norm_squared = rotation.length2();
-        if (age >= 0.0 && age <= 0.5 &&
-            std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); }) &&
-            std::isfinite(norm_squared) && norm_squared > 1e-12)
+        if (!std::isfinite(norm_squared) || norm_squared < 1e-12)
+            return std::nullopt;
+        rotation.normalize();
+        return tf2::getYaw(rotation);
+    };
+    const auto &station = car_predictor_->odometry();
+    const auto &aircraft = quad_.odometry;
+    const auto time = this->now();
+    const auto fresh = [&time](const auto &sample)
+    {
+        const double age = (time - sample.received_at).seconds();
+        return sample.message && age >= 0 && age <= 0.5;
+    };
+    std::optional<YawController::Output> yaw_control;
+    double reference = 0.0, measurement = 0.0;
+    if (this->get_parameter("yaw.enabled").as_bool() && !station_odometry_topic_.empty() &&
+        fresh(station) && fresh(aircraft) && this->guided_and_armed() &&
+        local_setpoint_pub_->get_subscription_count() > 0)
+    {
+        const auto car_heading = heading(station.message->pose.pose.orientation);
+        const auto quad_heading = heading(aircraft.message->pose.pose.orientation);
+        if (car_heading && quad_heading)
         {
-            rotation.normalize();
-            setpoint.yaw = tf2::getYaw(rotation);
-            setpoint.type_mask |= PositionTarget::IGNORE_YAW_RATE;
-            setpoint.type_mask &= ~PositionTarget::IGNORE_YAW;
+            reference = *car_heading;
+            measurement = *quad_heading;
+            // The car model is planar: body angular Z approximates heading rate.
+            const double car_rate = station.message->twist.twist.angular.z;
+            const bool feedforward_enabled = this->get_parameter("yaw.rate_feedforward").as_bool();
+            if (feedforward_enabled != yaw_rate_feedforward_ ||
+                (feedforward_enabled && !std::isfinite(car_rate)))
+                this->reset_yaw();
+            yaw_rate_feedforward_ = feedforward_enabled;
+            const double feedforward = feedforward_enabled && std::isfinite(car_rate) ? car_rate : 0.0;
+            double dt = last_yaw_time_ ? (time - *last_yaw_time_).seconds() : 0.0;
+            if (dt < 0 || dt > 0.5)
+            {
+                this->reset_yaw();
+                dt = 0.0;
+            }
+            yaw_control = yaw_controller_.update(this->yaw_parameters(), reference, measurement, dt, feedforward);
+            if (yaw_control)
+            {
+                last_yaw_time_ = time;
+                setpoint.yaw_rate = yaw_control->rate;
+            }
         }
     }
-    return this->publish_setpoint(setpoint);
+    if (!yaw_control)
+        this->reset_yaw();
+    // Yaw angle stays ignored: send velocity and yaw rate in the same setpoint.
+    const std::array<double, 9> values{reference, measurement,
+        yaw_control ? yaw_control->error : 0.0, setpoint.yaw_rate,
+        yaw_control ? yaw_control->proportional : 0.0,
+        yaw_control ? yaw_control->integral : 0.0,
+        yaw_control ? yaw_control->derivative : 0.0,
+        yaw_control ? yaw_control->feedforward : 0.0,
+        yaw_control ? yaw_control->reference_acceleration : 0.0};
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        std_msgs::msg::Float64 message;
+        message.data = values[i];
+        yaw_diagnostics_[i]->publish(message);
+    }
+    std_msgs::msg::Bool valid;
+    valid.data = yaw_control.has_value();
+    yaw_valid_pub_->publish(valid);
+    std_msgs::msg::Bool limited;
+    limited.data = yaw_control && yaw_control->limited;
+    yaw_limited_pub_->publish(limited);
+    const bool published = this->publish_setpoint(setpoint);
+    if (!published)
+        this->reset_yaw();
+    return published;
+}
+
+YawController::Parameters WinchSupervisor::yaw_parameters(
+    const std::vector<rclcpp::Parameter> &updates) const
+{
+    const auto value = [this, &updates](const std::string &name)
+    {
+        const auto key = "yaw." + name;
+        for (const auto &parameter : updates)
+            if (parameter.get_name() == key)
+                return parameter.as_double();
+        return this->get_parameter(key).as_double();
+    };
+    return {value("kp"), value("ki"), value("kd"), value("max_rate"),
+        value("integral_limit"), value("derivative_tau"), value("acceleration_feedforward")};
 }
 
 bool WinchSupervisor::publish_setpoint(PositionTarget &setpoint)
@@ -573,8 +678,15 @@ PID::Parameters WinchSupervisor::pid_parameters(const std::string &axis,
         value("max_velocity"), value("integral_limit"), value("derivative_tau")};
 }
 
+void WinchSupervisor::reset_yaw()
+{
+    yaw_controller_.reset();
+    last_yaw_time_.reset();
+}
+
 void WinchSupervisor::reset_pid()
 {
+    this->reset_yaw();
     for (auto &pid : position_pid_)
         pid.reset();
     last_control_time_.reset();
@@ -584,6 +696,27 @@ void WinchSupervisor::follow_station_at()
 {
     // Update diagnostics even when flight control is not active or inputs expire.
     const auto prediction = car_predictor_->prediction();
+    geometry_msgs::msg::Vector3 preview_velocity;
+    if (prediction)
+    {
+        if (this->get_parameter("car_prediction.velocity_feedforward").as_bool())
+        {
+            const auto current = this->station_velocity();
+            const auto future = attachment_velocity(prediction->state, {0.0, 0.0, 1.82});
+            if (current && future)
+            {
+                preview_velocity.x = future->x - current->x;
+                preview_velocity.y = future->y - current->y;
+            }
+        }
+        else
+        {
+            // Legacy position-lead formulation retained for comparison.
+            preview_velocity.x = this->pid_parameters("x").kp * prediction->displacement.x;
+            preview_velocity.y = this->pid_parameters("y").kp * prediction->displacement.y;
+        }
+    }
+    car_preview_velocity_pub_->publish(preview_velocity);
     // Use corrected range and angles to calculate world ENU velocity commands.
     // This velocity can then be used to publish a local velocity setpoint to:
     //   -  Regulate the quad's XY position by minimizing the XY position error.
@@ -694,13 +827,10 @@ void WinchSupervisor::follow_station_at()
         feedforward.y = station->y - rotation->y;
         feedforward.z = station->z - rotation->z;
     }
-    // Preview is an extra proportional feed-forward term, not a new integral
-    // target. Existing station velocity feed-forward is counted only once.
-    if (prediction)
-    {
-        feedforward.x += this->pid_parameters("x").kp * prediction->displacement.x;
-        feedforward.y += this->pid_parameters("y").kp * prediction->displacement.y;
-    }
+    // Add only the predicted change in station velocity: constant-speed motion
+    // receives no extra bias, and predicted deceleration can brake the quad early.
+    feedforward.x += preview_velocity.x;
+    feedforward.y += preview_velocity.y;
     geometry_msgs::msg::Vector3 velocity_pid_control;
     velocity_pid_control.x = position_pid_[0].update(0.0, corrected_position->x, dt, feedforward.x);
     velocity_pid_control.y = position_pid_[1].update(0.0, corrected_position->y, dt, feedforward.y);

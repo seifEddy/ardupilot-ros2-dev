@@ -92,7 +92,7 @@ ros2 run tethered_drone tethered_drone_node --ros-args \
   -p use_sim_time:=true
 ```
 
-Direct execution without a parameter file defaults to RAW and alpha 0.1. RAW passes finite measurements through. The shipped controller YAML selects INTELLIGENT_EMA, alpha 0.075 and lag is set to 1.2 seconds. Edit the YAML or override startup parameters to select a filter.
+Direct execution without a parameter file defaults to RAW and alpha 0.1. RAW passes finite measurements through. The shipped controller YAML selects INTELLIGENT_EMA with alpha 0.05 and a 1.9-second lead horizon. Edit the YAML or override startup parameters to select a filter.
 
 ```bash
 ros2 run tethered_drone tethered_drone_node --ros-args \
@@ -184,9 +184,85 @@ v_i = clamp(kp_i × error_i + I_i + kd_i × D_i, min_velocity_i, max_velocity_i)
 
 The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead. Three independent position PID loops produce world ENU velocity commands. With `station_velocity_feedforward=true`, the controller adds the station attachment velocity and subtracts the aircraft attachment's rotational velocity to command the aircraft body centre. Feed-forward participates in the aircraft's own velocity saturation and anti-windup. ArduPilot's inner velocity and attitude controllers track these commands in GUIDED mode. X and Y targets stay at zero.
 
-Velocity setpoints follow the car's yaw angle when station odometry is configured and its orientation is finite, nonzero, and no older than 0.5 s. The quaternion is normalized before extracting yaw. Reversing changes translation without adding 180° to the yaw reference. For a fixed station, or missing/stale/invalid station orientation, the velocity setpoint requests zero yaw rate. This fallback also lets zero-velocity commands be sent before car odometry arrives. Car and MAVROS world ENU heading references must be aligned. Attachment-velocity coordinate transforms remain unchanged and do not command rotation.
+Velocity setpoints use an outer heading-to-yaw-rate controller from
+`include/tethered_drone/yaw_controller.hpp`. The reference is the measured car
+heading and feedback is the MAVROS aircraft odometry heading. Both quaternions
+must be finite, nonzero, and received within 0.5 s; they are normalized before
+extracting yaw. Car and MAVROS world ENU heading references must be aligned.
 
-Tune each axis under `pid.x`, `pid.y`, and `pid.z` in `src/tethered_drone/config/tethered_drone_params.yaml`. Each has `kp` [s⁻¹], `ki` [s⁻²], `kd` [dimensionless], `min_velocity` and `max_velocity` [m/s], `integral_limit` [m/s], and `derivative_tau` [s]. The initial gains are X/Y `(0.8, 0.12, 0.3)` and Z `(0.7, 0.04, 0.15)`. X/Y velocity limits are ±5 m/s; Z is −5 to +5 m/s. The X/Y integral contributions are limited to ±1.0 m/s and Z to ±0.3 m/s. The derivative time constant is 0.2 s. These are starting values for this simulation, and require retuning if the aircraft, tether, filtering, or update rate changes.
+```text
+heading_error = wrap_to_pi(car_yaw - quad_yaw)
+P = yaw.kp * heading_error
+I_candidate = clamp(I + yaw.ki * heading_error * dt, +/- yaw.integral_limit)
+D = yaw.kd * low_pass(car_yaw_rate - wrap_to_pi(quad_yaw - previous_quad_yaw) / dt)
+FF = car_yaw_rate + yaw.acceleration_feedforward * low_pass(d(car_yaw_rate)/dt)
+yaw_rate_cmd = clamp(FF + P + I + D, +/- yaw.max_rate)
+```
+
+This is a full PID outer loop with conditional-integration anti-windup; ArduPilot closes the inner
+rate/attitude control. P and I use the shortest heading error across +/-pi. D
+uses measured car rate minus the wrapped aircraft heading rate, so following a
+turn does not itself create derivative drag. The angle boundary does not create
+a 2*pi spike, and a reference-angle step does not kick D. Its filter
+uses `alpha_D = dt / (yaw.derivative_tau + dt)`. The optional feed-forward uses
+measured car body angular Z as a planar approximation of heading rate. A nonfinite
+car rate contributes zero feed-forward while valid heading feedback can still
+align the quad. Filtered measured car angular acceleration is also fed forward
+to compensate yaw-response lag when turns start or stop. Its gain is in seconds;
+set `yaw.acceleration_feedforward=0.0` to disable this extra term. The same
+derivative time constant filters both rate error and reference acceleration.
+
+The I contribution is clamped by `yaw.integral_limit`. Integration freezes if
+its candidate output would deepen rate saturation, including the feed-forward;
+it may unwind when the error reverses. Setting Ki to zero clears the integral.
+All contributions share `yaw.max_rate`. Elapsed ROS simulation time drives I and
+D; a paused clock does not advance them. Disabling yaw, unavailable heading data,
+non-GUIDED/disarmed state, a missing setpoint subscriber, a reset of aircraft PID,
+a backward clock jump or a gap over 0.5 s clears yaw history. On restart, the first
+update uses zero dt, preventing an integral or derivative jump.
+
+The ROS ENU rate is positive counterclockwise. MAVROS converts it to MAVLink NED.
+The outgoing `PositionTarget` enables XYZ velocity and yaw rate together, with
+yaw angle ignored (type mask 1479). See the
+[ArduPilot Guided command reference](https://ardupilot.org/dev/docs/copter-commands-in-guided-mode.html).
+Reversing changes translation without adding 180 degrees to the yaw reference.
+For a fixed station, disabled yaw control, or missing/stale/invalid heading data,
+the yaw controller requests zero yaw rate. Its calculation does not change XYZ;
+the existing translation freshness checks may independently request zero velocity.
+Attachment-velocity coordinate transforms do not command rotation.
+
+All `yaw.*` settings are live-tunable. The headless-SITL configuration uses
+Kp **0.8 s^-1**, Ki **0.015 s^-2**, Kd **1.0**, rate limit **0.9 rad/s**, integral
+limit **0.08 rad/s**, derivative filter **0.2 s**, and acceleration feed-forward
+**0.8 s**. Rate feed-forward is enabled. Gains, limits and filter times must be
+finite and nonnegative; the rate limit must be positive.
+
+```bash
+ros2 param set /controller yaw.kp 0.8
+ros2 param set /controller yaw.ki 0.015
+ros2 param set /controller yaw.kd 1.0
+ros2 param set /controller yaw.acceleration_feedforward 0.8
+ros2 param set /controller yaw.max_rate 0.9
+ros2 param set /controller yaw.enabled false  # zero rate and reset yaw history
+```
+
+The earlier surrogate-only gains were superseded by headless Gazebo/ArduPilot
+SITL turning tests on 30 November 2026. The old standalone
+`test/tune_yaw_controller.cpp` remains an exploratory surrogate, not the source
+of the current gains. Real-run conditions and measured limits are recorded below.
+
+Plot `/gz/tether/yaw/reference`, `measurement`, `error` [rad], and `rate_command`,
+`proportional`, `integral`, `derivative`, `feedforward` [rad/s],
+`reference_acceleration` [rad/s²], plus Bool flags
+`valid` and `limited`. `limited` reports rate clipping or blocked integration.
+These are emitted whenever a local velocity command is prepared. Unavailable or
+disabled feedback reports `valid=false`, zero terms and zero rate. Use the
+reference diagnostic instead of `/mavros/setpoint_raw/local/yaw`, whose angle
+field is ignored. The outgoing rate is also visible on
+`/mavros/setpoint_raw/local/yaw_rate`. A stopped controller leaves historical
+samples in plotting buffers; check topic activity and flight state too.
+
+Tune each axis under `pid.x`, `pid.y`, and `pid.z` in `src/tethered_drone/config/tethered_drone_params.yaml`. Each has `kp` [s⁻¹], `ki` [s⁻²], `kd` [dimensionless], `min_velocity` and `max_velocity` [m/s], `integral_limit` [m/s], and `derivative_tau` [s]. The current gains are X/Y `(0.6, 0.04, 0.15)` and Z `(0.7, 0.01, 0.15)`. X/Y velocity limits are ±5 m/s; Z is −5 to +5 m/s. The X/Y integral contributions are limited to ±0.4 m/s and Z to ±0.1 m/s. Derivative time constants are 0.25 s for X/Y and 0.2 s for Z. These are starting values for this simulation, and require retuning if the aircraft, tether, filtering, or update rate changes.
 
 The derivative uses measured position to avoid a derivative kick on a target step. It is smoothed with `alpha_D = dt / (derivative_tau + dt)`. Integration freezes when it would push an output further into saturation, and can unwind when the error reverses. Setting `ki` or `kd` to zero disables that contribution. Limits apply independently per axis, so the combined horizontal speed can reach √2 times the axis limit.
 
@@ -222,6 +298,37 @@ ros2 topic echo /gz/tether/relative_position
 ros2 topic echo /mavros/local_position/odom
 ros2 topic echo /gz/tether/tension
 ```
+
+### Headless coupled tracking validation (30 November 2026)
+
+Seven complete Gazebo/ArduPilot SITL maneuver sequences compared the original
+configuration, prediction-off, damping and filter candidates, and the final
+configuration. Tests used 1 m/s forward/reverse driving, eight-second turns in
+both directions (requested yaw rate +/-0.18 rad/s), reverse-path turns and
+stationary settling intervals, with a 15 m fairlead-relative altitude target.
+They ran in a separate Gazebo partition/ROS domain/port set. Temporary model
+copies omitted camera processing, added independent aircraft ground-truth
+odometry, and enlarged only the ground surface for long test paths. Vehicle,
+rotor, tether and measurement-noise settings were retained.
+
+Across maneuver samples (excluding initial hover), horizontal RMS attachment
+error changed from **0.327 to 0.184 m**, peak horizontal error from **0.851 to
+0.588 m**, heading RMS error from **2.60 to 1.85 degrees**, and peak heading error
+from **9.16 to 5.04 degrees**. In the final five seconds, horizontal RMS error was
+**0.088 m**, heading RMS error **0.62 degrees**, and altitude RMS error **0.058 m**.
+Altitude RMS over the entire sequence was 0.094 m versus 0.070 m for the baseline;
+the lower Z integral limit trades slower bias removal for less startup integral
+overshoot. These are independent Gazebo attachment-point ground-truth errors,
+not filtered tether-measurement errors.
+
+The resulting YAML uses gentler XY gains, stronger position smoothing with a
+matching velocity lead, future-velocity preview instead of position-lead bias,
+and measured yaw-rate-error damping plus angular-acceleration feed-forward.
+Settling is improved, but **zero overshoot or zero oscillation is not claimed**:
+residual noise-driven motion and transient error remain. A queued 2 m/s
+stress/direct-reversal test was cancelled when the tuning session was wrapped up;
+that speed regime remains unvalidated. The historical checks below describe the
+earlier configuration, not the current tuning.
 
 ### Initial PID tuning checks
 
@@ -287,7 +394,7 @@ rotated `(0, 0, 1.82)` m fairlead offset. Chassis Z, roll and pitch are held fix
 the preview contribution is XY only. Steering dynamics, tyre slip, suspension,
 terrain prediction and covariance propagation are not modeled.
 
-The default horizon is **0.3 s**. Startup model parameters match the current car:
+The configured horizon is **0.5 s**. Startup model parameters match the current car:
 wheelbase 2.86 m, rear axle 1.45 m behind the chassis origin, maximum speed 2 m/s,
 acceleration/braking 1 m/s² and virtual steering limit 0.5 rad. A teleop request of
 3 m/s therefore does not cause prediction at an instantly achieved 3 m/s. These
@@ -295,19 +402,21 @@ are approximate virtual-bicycle dynamics, not a full reproduction of Gazebo's
 individual-wheel steering and servos.
 
 The aircraft's existing relative-position PID and measured station-velocity
-feed-forward remain. A preview term is added to each horizontal feed-forward:
+feed-forward remain. The default velocity preview adds only the predicted change in horizontal
+station velocity:
 
 ```text
-station_displacement = predicted_fairlead_world - measured_fairlead_world
-preview_velocity_xy = pid.xy.kp * station_displacement_xy
+preview_velocity_xy = predicted_fairlead_velocity_xy - measured_fairlead_velocity_xy
 velocity_cmd = PID(current_relative_target, current_relative_position,
                    measured_station_feedforward + preview_velocity)
 ```
 
-This anticipates motion without changing the integral target or counting measured
-station velocity twice. The preview participates in the existing aircraft
+This anticipates acceleration, braking and turns without a constant-speed lead
+bias or counting station velocity twice. Set
+`car_prediction.velocity_feedforward=false` only to compare the older
+`Kp * predicted_displacement` formulation. The preview participates in the existing aircraft
 velocity saturation and anti-windup. It does not alter measured velocities used
-by the winch or intelligent EMA, the altitude target, or the yaw-following rule.
+by the winch or intelligent EMA, the altitude target, or the measured car heading used by yaw-rate control.
 The preview and `station_velocity_feedforward` switches are independent.
 
 Car state and command receipt ages must both be within 0.5 s of ROS simulation
@@ -319,13 +428,13 @@ not extrapolate indefinitely between lost measurements. It predicts from the
 latest sample, without additional compensation for transport latency.
 
 ```bash
-ros2 param set /controller car_prediction.horizon 0.3
+ros2 param set /controller car_prediction.horizon 0.5
 ros2 param set /controller car_prediction.horizon 0.0  # zero preview displacement
 ros2 param set /controller car_prediction.enabled false
 ros2 param set /controller car_prediction.enabled true
 ```
 
-Enable and horizon are live settings; horizon must be finite and within [0, 2] s.
+Enable, velocity-preview selection and horizon are live settings; horizon must be finite and within [0, 2] s.
 Topic and physical-model settings are startup-only YAML parameters. Rebuild/source
 the package after editing YAML to install the updated configuration.
 
@@ -336,8 +445,9 @@ published on:
   odometry frames. Its timestamp is the measurement timestamp plus the horizon.
   Covariance arrays are left unset (zero); they are not uncertainty estimates.
 - `/car/prediction_offset` (`Vector3`): predicted fairlead displacement in world
-  axes, metres. Multiply X/Y by the corresponding position Kp to obtain the
-  additional velocity contribution.
+  axes, metres. This remains a position forecast, not the applied velocity term.
+- `/car/prediction_velocity` (`Vector3`): actual additional XY velocity term [m/s].
+  It is zero at constant straight speed and for a zero prediction horizon.
 - `/car/prediction_valid` (`Bool`): whether a current preview was available.
   Invalid/disabled updates publish false and a zero offset; no new predicted
   odometry is published. Previously displayed predicted odometry can remain in a

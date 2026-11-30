@@ -52,7 +52,8 @@ class CarStatePredictor
         CarStatePredictor(rclcpp::Node &node, const std::string &state_topic) : node_(node)
         {
             node_.declare_parameter<bool>("car_prediction.enabled", true);
-            const double horizon = node_.declare_parameter<double>("car_prediction.horizon", 0.3);
+            node_.declare_parameter<bool>("car_prediction.velocity_feedforward", true);
+            const double horizon = node_.declare_parameter<double>("car_prediction.horizon", 0.5);
             if (!valid_horizon(horizon))
                 throw std::invalid_argument("Car prediction horizon must be in [0, 2] seconds");
             rcl_interfaces::msg::ParameterDescriptor startup;
@@ -142,6 +143,13 @@ class CarStatePredictor
             if (!std::isfinite(rotation.length2()) || rotation.length2() < 1e-12)
                 return std::nullopt;
             rotation.normalize();
+            if (horizon == 0)
+            {
+                Prediction result;
+                result.state = measured;
+                result.state.pose.pose.orientation = tf2::toMsg(rotation);
+                return result;
+            }
             double roll, pitch, yaw;
             tf2::Matrix3x3(rotation).getRPY(roll, pitch, yaw);
             // Twist commands are forward speed and yaw rate, not steering angle.

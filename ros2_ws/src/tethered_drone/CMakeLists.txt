@@ -70,6 +70,12 @@ install(TARGETS tethered_drone_node
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  add_executable(tune_yaw_controller EXCLUDE_FROM_ALL test/tune_yaw_controller.cpp)
+  target_include_directories(tune_yaw_controller PRIVATE include)
+  target_compile_features(tune_yaw_controller PRIVATE cxx_std_17)
+  ament_add_gtest(test_yaw_controller test/test_yaw_controller.cpp)
+  target_include_directories(test_yaw_controller PRIVATE include)
+  target_compile_features(test_yaw_controller PRIVATE cxx_std_17)
   ament_add_gtest(test_car_state_predictor test/test_car_state_predictor.cpp)
   target_include_directories(test_car_state_predictor PRIVATE include)
   target_compile_features(test_car_state_predictor PRIVATE cxx_std_17)
