@@ -155,9 +155,9 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
         position_estimator_ = std::make_unique<Estimator<geometry_msgs::msg::Vector3>>(
             filter_type_, intelligent_alpha, false, lag);
     }
-    // Station velocity is also needed by the winch and aircraft feed-forward.
-    if (!station_odometry_topic_.empty())
-        this->subscribe_to(station_odometry_topic_, station_odometry_);
+    // The predictor owns the station state and command subscriptions.
+    // Measured station velocity still drives the winch and intelligent EMA.
+    car_predictor_ = std::make_unique<CarStatePredictor>(*this, station_odometry_topic_);
 
 
     this->subscribe_to(mavros + "/state", quad_.state);
@@ -288,8 +288,6 @@ std::optional<geometry_msgs::msg::Vector3> WinchSupervisor::relative_velocity() 
     auto velocity = attachment_velocity(*quad_.odometry.message, {-0.08, 0.0, -0.06});
     if (!velocity || station_odometry_topic_.empty())
         return velocity;
-    if (!fresh(station_odometry_))
-        return std::nullopt;
     const auto station = this->station_velocity();
     if (!station)
         return std::nullopt;
@@ -303,10 +301,11 @@ std::optional<geometry_msgs::msg::Vector3> WinchSupervisor::station_velocity() c
 {
     if (station_odometry_topic_.empty())
         return geometry_msgs::msg::Vector3{};
-    const double age = (this->now() - station_odometry_.received_at).seconds();
-    if (!station_odometry_.message || age < 0 || age > 0.5)
+    const auto &station = car_predictor_->odometry();
+    const double age = (this->now() - station.received_at).seconds();
+    if (!station.message || age < 0 || age > 0.5)
         return std::nullopt;
-    return attachment_velocity(*station_odometry_.message, {0.0, 0.0, 1.82});
+    return attachment_velocity(*station.message, {0.0, 0.0, 1.82});
 }
 
 std::optional<geometry_msgs::msg::Vector3>
@@ -463,10 +462,11 @@ bool WinchSupervisor::publish_local_velocity(const geometry_msgs::msg::Vector3 &
         ~PositionTarget::IGNORE_YAW_RATE;
     setpoint.velocity = velocity_enu_mps;
     setpoint.yaw_rate = 0.0;
-    if (!station_odometry_topic_.empty() && station_odometry_.message)
+    const auto &station = car_predictor_->odometry();
+    if (!station_odometry_topic_.empty() && station.message)
     {
-        const double age = (this->now() - station_odometry_.received_at).seconds();
-        const auto &orientation = station_odometry_.message->pose.pose.orientation;
+        const double age = (this->now() - station.received_at).seconds();
+        const auto &orientation = station.message->pose.pose.orientation;
         const std::array<double, 4> values{
             orientation.x, orientation.y, orientation.z, orientation.w};
         tf2::Quaternion rotation;
@@ -582,11 +582,13 @@ void WinchSupervisor::reset_pid()
 
 void WinchSupervisor::follow_station_at()
 {
+    // Update diagnostics even when flight control is not active or inputs expire.
+    const auto prediction = car_predictor_->prediction();
     // Use corrected range and angles to calculate world ENU velocity commands.
     // This velocity can then be used to publish a local velocity setpoint to:
     //   -  Regulate the quad's XY position by minimizing the XY position error.
     //   -  Control its altitude relative to the station.
-    //   - TODO: predict future station position and adjust accordingly.
+    //   -  Preview the car trajectory with the command-driven bicycle model.
     const double relative_altitude_m = this->get_parameter("target_altitude_z").as_double();
     if (!std::isfinite(relative_altitude_m) || relative_altitude_m <= 0.5)
     {
@@ -691,6 +693,13 @@ void WinchSupervisor::follow_station_at()
         feedforward.x = station->x - rotation->x;
         feedforward.y = station->y - rotation->y;
         feedforward.z = station->z - rotation->z;
+    }
+    // Preview is an extra proportional feed-forward term, not a new integral
+    // target. Existing station velocity feed-forward is counted only once.
+    if (prediction)
+    {
+        feedforward.x += this->pid_parameters("x").kp * prediction->displacement.x;
+        feedforward.y += this->pid_parameters("y").kp * prediction->displacement.y;
     }
     geometry_msgs::msg::Vector3 velocity_pid_control;
     velocity_pid_control.x = position_pid_[0].update(0.0, corrected_position->x, dt, feedforward.x);

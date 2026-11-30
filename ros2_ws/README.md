@@ -256,6 +256,99 @@ ros2 service list | grep -E 'mavros/(set_mode|cmd/arming)'
 
 A state-topic publisher confirms that the ROS interface is present. Its `connected` field confirms the MAVLink heartbeat connection. The supervisor also requires tether length and anchor-force messages before attempting mode or arming requests. Arming can still be rejected while the estimator and sensors initialize. Read `/mavros/statustext/recv` for the FCU reason. During the isolated startup check, `Arm: Accels inconsistent` cleared after settling and a subsequent request succeeded.
 
+### Car state prediction and aircraft preview
+
+`include/tethered_drone/car_state_predictor.hpp` owns the car subscriptions: the
+configured `station_odometry_topic` (normally `/car/ground_truth`, `Odometry`) and
+`car_prediction.command_topic` (normally `/car/cmd_vel`, `Twist`). The supervisor
+also uses that same measured odometry for station velocity, tether prediction,
+and yaw following. A fixed station (`station_odometry_topic:=none`) has no car
+subscriptions and no preview contribution.
+
+This is a short-horizon kinematic predictor, not a Kalman filter. Every control
+update starts again from the latest measured chassis pose and body-forward speed.
+Assuming constant commanded steering over the horizon, it uses the no-slip
+[bicycle model](https://control.ros.org/humble/doc/ros2_controllers/doc/mobile_robot_kinematics.html#car-like-bicycle-model):
+
+```text
+steering = clamp(atan(wheelbase * cmd.angular.z / cmd.linear.x), +/- max_steering)
+x_dot_rear = speed * cos(yaw)
+y_dot_rear = speed * sin(yaw)
+yaw_dot = speed * tan(steering) / wheelbase
+```
+
+A zero forward command sets steering to zero; the model cannot spin in place.
+Signed speed handles reversing without adding pi to the car heading. Forward
+speed ramps from the measured value toward the bounded command using the car's
+acceleration limit. The predictor integrates the resulting travel distance and
+circular arc analytically, including braking distance. It converts between the
+chassis and rear-axle origins using `rear_axle_offset`, then accounts for the
+rotated `(0, 0, 1.82)` m fairlead offset. Chassis Z, roll and pitch are held fixed;
+the preview contribution is XY only. Steering dynamics, tyre slip, suspension,
+terrain prediction and covariance propagation are not modeled.
+
+The default horizon is **0.3 s**. Startup model parameters match the current car:
+wheelbase 2.86 m, rear axle 1.45 m behind the chassis origin, maximum speed 2 m/s,
+acceleration/braking 1 m/s² and virtual steering limit 0.5 rad. A teleop request of
+3 m/s therefore does not cause prediction at an instantly achieved 3 m/s. These
+are approximate virtual-bicycle dynamics, not a full reproduction of Gazebo's
+individual-wheel steering and servos.
+
+The aircraft's existing relative-position PID and measured station-velocity
+feed-forward remain. A preview term is added to each horizontal feed-forward:
+
+```text
+station_displacement = predicted_fairlead_world - measured_fairlead_world
+preview_velocity_xy = pid.xy.kp * station_displacement_xy
+velocity_cmd = PID(current_relative_target, current_relative_position,
+                   measured_station_feedforward + preview_velocity)
+```
+
+This anticipates motion without changing the integral target or counting measured
+station velocity twice. The preview participates in the existing aircraft
+velocity saturation and anti-windup. It does not alter measured velocities used
+by the winch or intelligent EMA, the altitude target, or the yaw-following rule.
+The preview and `station_velocity_feedforward` switches are independent.
+
+Car state and command receipt ages must both be within 0.5 s of ROS simulation
+time. Missing, nonfinite, invalid or stale prediction inputs remove only the
+preview; existing measured-state control and its freshness checks still apply.
+A backward clock jump makes old samples ineligible until new messages arrive.
+The model assumes the latest command is held over the prediction horizon; it does
+not extrapolate indefinitely between lost measurements. It predicts from the
+latest sample, without additional compensation for transport latency.
+
+```bash
+ros2 param set /controller car_prediction.horizon 0.3
+ros2 param set /controller car_prediction.horizon 0.0  # zero preview displacement
+ros2 param set /controller car_prediction.enabled false
+ros2 param set /controller car_prediction.enabled true
+```
+
+Enable and horizon are live settings; horizon must be finite and within [0, 2] s.
+Topic and physical-model settings are startup-only YAML parameters. Rebuild/source
+the package after editing YAML to install the updated configuration.
+
+At each aircraft timer tick (including before arming/takeoff), diagnostics are
+published on:
+
+- `/car/predicted_state` (`Odometry`): predicted chassis pose/twist in the input
+  odometry frames. Its timestamp is the measurement timestamp plus the horizon.
+  Covariance arrays are left unset (zero); they are not uncertainty estimates.
+- `/car/prediction_offset` (`Vector3`): predicted fairlead displacement in world
+  axes, metres. Multiply X/Y by the corresponding position Kp to obtain the
+  additional velocity contribution.
+- `/car/prediction_valid` (`Bool`): whether a current preview was available.
+  Invalid/disabled updates publish false and a zero offset; no new predicted
+  odometry is published. Previously displayed predicted odometry can remain in a
+  plotting buffer, so inspect validity as well. Validity reports prediction
+  availability, not whether the aircraft is currently applying the preview.
+
+The two fairlead positions are differenced in the input odometry world frame
+before adding this displacement to station-relative control. No MAVROS local position is
+subtracted from a Gazebo world position. The displacement axes and MAVROS local
+ENU axes must still be aligned, as required by the existing velocity feed-forward.
+
 ## Active winch tension control
 
 Build the new Gazebo plugin before running the controller; the startup script only auto-builds a missing library, so an existing older library must be rebuilt explicitly. Use the [motor build instructions](../ardupilot_ws/gz_ws/src/ardupilot_gazebo/docs/active_winch.md#build-and-tests), then rebuild/source this ROS workspace.
@@ -384,7 +477,7 @@ The [mobile demo GIF](../README.md#mobile-car-tracking-and-altitude-step) shows 
 
 ### Current controller assumptions (Needs some LOVE)
 
-Position PID gains and per-axis velocity limits are configurable in YAML and at runtime. Station-velocity feed-forward reduces following offsets, while position PID corrects residual error. Its target altitude is relative to the fairlead, and its takeoff service requests 10 m above home through the length-based gate described above. Tether sample availability, finite range/angle checks, and sample-age rejection are implemented. Service-response sequencing and a flight-state machine remain further development steps. The winch has independent tension control. There is no speed-feasibility guard between aircraft and winch: faster aircraft motion is allowed to produce reel saturation, slack, or increased tension. Anti-windup bounds integrals; it does not make an infeasible motion feasible. Cable mass, physical sag, and cable-shape-aware estimation remain future work.
+Position PID gains and per-axis velocity limits are configurable in YAML and at runtime. Station-velocity feed-forward reduces following offsets, while position PID corrects residual error. A command-driven bicycle preview adds an optional short-horizon XY lead; it is not a Kalman state estimator. Its target altitude is relative to the fairlead, and its takeoff service requests 10 m above home through the length-based gate described above. Tether sample availability, finite range/angle checks, and sample-age rejection are implemented. Service-response sequencing and a flight-state machine remain further development steps. The winch has independent tension control. There is no speed-feasibility guard between aircraft and winch: faster aircraft motion is allowed to produce reel saturation, slack, or increased tension. Anti-windup bounds integrals; it does not make an infeasible motion feasible. Cable mass, physical sag, and cable-shape-aware estimation remain future work.
 
 ## Connect MAVROS to a physical flight controller
 
