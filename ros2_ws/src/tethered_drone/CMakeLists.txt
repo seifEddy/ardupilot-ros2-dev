@@ -70,6 +70,11 @@ install(TARGETS tethered_drone_node
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_car_state_predictor test/test_car_state_predictor.cpp)
+  target_include_directories(test_car_state_predictor PRIVATE include)
+  target_compile_features(test_car_state_predictor PRIVATE cxx_std_17)
+  ament_target_dependencies(test_car_state_predictor
+    rclcpp rcl_interfaces tf2 tf2_geometry_msgs geometry_msgs nav_msgs std_msgs)
   ament_add_gtest(test_winch_controller test/test_winch_controller.cpp)
   target_include_directories(test_winch_controller PRIVATE include)
   target_compile_features(test_winch_controller PRIVATE cxx_std_17)

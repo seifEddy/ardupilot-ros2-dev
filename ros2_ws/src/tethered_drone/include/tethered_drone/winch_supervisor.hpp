@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "tethered_drone/car_state_predictor.hpp"
 #include "tethered_drone/estimator.hpp"
 #include "tethered_drone/pid.hpp"
 #include "tethered_drone/winch_controller.hpp"
@@ -122,7 +123,7 @@ class WinchSupervisor : public rclcpp::Node
         FilterType filter_type_{FilterType::RAW_SENSOR};
         double ema_alpha_{0.1};
         std::string alpha_parameter_{"ema.alpha"};
-        Received<nav_msgs::msg::Odometry> station_odometry_;
+        std::unique_ptr<CarStatePredictor> car_predictor_;
         std::string station_odometry_topic_;
         std::unique_ptr<Estimator<geometry_msgs::msg::Vector3>> position_estimator_;
         std::shared_ptr<const std_msgs::msg::Float64> last_position_range_;

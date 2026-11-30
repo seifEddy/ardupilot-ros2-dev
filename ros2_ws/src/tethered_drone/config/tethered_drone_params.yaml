@@ -14,6 +14,17 @@ controller:
       lag: 1.2
     # Empty for a fixed station. Use /car/ground_truth for the mobile station.
     station_odometry_topic: "/car/ground_truth"
+    # Command-driven planar bicycle preview; no Kalman filter or noise estimation.
+    car_prediction:
+      enabled: true
+      horizon: 0.3             # s; live-tunable in [0, 2], zero disables the lead
+      command_topic: "/car/cmd_vel"
+      # Startup model settings matching tether_car/model.sdf.
+      wheelbase: 2.86          # m
+      rear_axle_offset: 1.45   # m from rear axle to chassis origin
+      max_speed: 2.0           # m/s; car actuator limit, not teleop request
+      max_acceleration: 1.0    # m/s^2, also used when braking
+      max_steering: 0.5        # rad
     target_altitude_z: 15.0
     # Position PID -> velocity [m/s]. Gains kp [1/s], ki [1/s^2], kd [dimensionless].
     # Integral limit bounds the I contribution [m/s]; derivative_tau is in seconds.
