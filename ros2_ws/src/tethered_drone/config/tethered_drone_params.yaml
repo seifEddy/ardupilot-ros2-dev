@@ -20,12 +20,13 @@ controller:
       velocity_feedforward: true # predicted-minus-measured station velocity
       horizon: 0.5             # s; live-tunable in [0, 2], zero disables the lead
       command_topic: "/car/cmd_vel"
-      # Startup model settings matching tether_car/model.sdf.
+      # Startup geometry / limits match tether_car/model.sdf; steering rate is approximate.
       wheelbase: 2.86          # m
       rear_axle_offset: 1.45   # m from rear axle to chassis origin
       max_speed: 2.0           # m/s; car actuator limit, not teleop request
       max_acceleration: 1.0    # m/s^2, also used when braking
       max_steering: 0.5        # rad
+      max_steering_rate: 1.0   # rad/s; approximate virtual steering response
     target_altitude_z: 15.0
     # Car heading -> aircraft yaw rate; live-tunable, ROS ENU conventions.
     yaw:

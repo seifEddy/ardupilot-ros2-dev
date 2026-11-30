@@ -63,7 +63,9 @@ TEST(CarPrediction, ReverseDoesNotRotateHeadingByPi)
 
 TEST(CarPrediction, TurnsIntegrateRearAxleAndRecoverChassisPosition)
 {
-    const auto result = CarStatePredictor::predict(state(), command(1, .1), 1.0, model);
+    auto measured = state();
+    measured.twist.twist.angular.z = .1; // Already turning at the commanded curvature.
+    const auto result = CarStatePredictor::predict(measured, command(1, .1), 1.0, model);
     ASSERT_TRUE(result);
     EXPECT_NEAR(result->displacement.x, std::sin(.1) / .1 +
         model.rear_axle_offset * (std::cos(.1) - 1), 1e-12);
@@ -156,4 +158,55 @@ TEST(CarPrediction, ZeroHorizonPreservesMeasuredVelocityDuringSteeringChanges)
     EXPECT_DOUBLE_EQ(result->state.twist.twist.linear.y, .1);
     EXPECT_DOUBLE_EQ(result->state.twist.twist.angular.z, .25);
     EXPECT_DOUBLE_EQ(result->displacement.x, 0);
+}
+
+TEST(CarPrediction, StopCommandPreservesMeasuredTurnDuringBraking)
+{
+    auto measured = state(2);
+    measured.twist.twist.angular.z = .2;
+    const auto result = CarStatePredictor::predict(measured, command(0), .2, model);
+    ASSERT_TRUE(result);
+    EXPECT_NEAR(result->state.twist.twist.linear.x, 1.8, 1e-12);
+    EXPECT_GT(result->state.twist.twist.angular.z, 0);
+    EXPECT_LT(result->state.twist.twist.angular.z, .2);
+    EXPECT_GT(result->state.pose.pose.orientation.z, 0);
+    EXPECT_GT(result->displacement.y, 0);
+}
+
+TEST(CarPrediction, SteeringReversalDoesNotInstantlyReverseMeasuredTurn)
+{
+    auto measured = state(1);
+    measured.twist.twist.angular.z = .1;
+    const auto result = CarStatePredictor::predict(measured, command(1, -.1), .1, model);
+    ASSERT_TRUE(result);
+    EXPECT_GT(result->state.twist.twist.angular.z, 0);
+    EXPECT_GT(result->state.pose.pose.orientation.z, 0);
+    const auto later = CarStatePredictor::predict(measured, command(1, -.1), 1, model);
+    ASSERT_TRUE(later);
+    EXPECT_NEAR(later->state.twist.twist.angular.z, -.1, 1e-12);
+}
+
+TEST(CarPrediction, ReverseMotionUsesSignedSpeedToInferCurrentSteering)
+{
+    auto measured = state(-1);
+    measured.twist.twist.angular.z = .1;
+    const auto result = CarStatePredictor::predict(measured, command(0), .1, model);
+    ASSERT_TRUE(result);
+    EXPECT_NEAR(result->state.twist.twist.linear.x, -.9, 1e-12);
+    EXPECT_GT(result->state.twist.twist.angular.z, 0);
+    EXPECT_GT(result->state.pose.pose.orientation.z, 0);
+}
+
+TEST(CarPrediction, NearZeroSpeedDoesNotTurnYawRateNoiseIntoSteering)
+{
+    auto measured = state(.001);
+    measured.twist.twist.angular.z = 10;
+    const auto result = CarStatePredictor::predict(measured, command(0), .1, model);
+    ASSERT_TRUE(result);
+    EXPECT_DOUBLE_EQ(result->state.twist.twist.angular.z, 0);
+    EXPECT_DOUBLE_EQ(result->state.pose.pose.orientation.z, 0);
+    measured.twist.twist.angular.z = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(CarStatePredictor::predict(measured, command(0), .1, model));
+    auto invalid = model; invalid.max_steering_rate = 0;
+    EXPECT_FALSE(CarStatePredictor::predict(state(), command(0), .1, invalid));
 }
