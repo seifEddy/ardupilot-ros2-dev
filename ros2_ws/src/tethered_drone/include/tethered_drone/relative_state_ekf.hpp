@@ -2,13 +2,15 @@
 
 #include <Eigen/Core>
 #include <Eigen/Cholesky>
+#include <Eigen/Geometry>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
 #include <string>
 
-// Coupled world-ENU attachment position/velocity. Raw spherical observations use
-// elevation above horizontal. The vertical-axis singularity is deliberately unsolved.
+// Coupled world-ENU attachment position/velocity. Range and a projected unit-bearing
+// residual avoid the azimuth coordinate singularity. Raw angles use elevation.
 class RelativeStateEkf
 {
     public:
@@ -19,6 +21,7 @@ class RelativeStateEkf
         using StateJacobian = Covariance;
         using ObservationJacobian = Eigen::Matrix<double, 3, 6>;
         using Gain = Eigen::Matrix<double, 6, 3>;
+        using BearingBasis = Eigen::Matrix<double, 2, 3>;
 
         struct Parameters
         {
@@ -28,7 +31,9 @@ class RelativeStateEkf
             double initial_position_floor{0.25}; // m
             double initial_velocity_std{1.0}; // m/s when no velocity is available.
             double minimum_range{0.1}; // m
-            double minimum_horizontal_range{0.05}; // m; model-domain check, not a pole fix.
+            double bearing_noise_floor{0.02}; // rad; extra direction-model uncertainty.
+            double pole_cos_threshold{0.2}; // Blend to a conservative isotropic bearing model.
+            double max_bearing_innovation{1.0471975511965976}; // rad; local update limited to 60 deg.
             double nis_gate{11.345}; // Three residual dimensions; zero disables gating.
         };
         enum class Result
@@ -43,11 +48,15 @@ class RelativeStateEkf
             double nis{std::numeric_limits<double>::quiet_NaN()};
             Result result{Result::Uninitialized};
             std::string reason;
+            BearingBasis basis{BearingBasis::Zero()};
+            Mat3 measurement_covariance{Mat3::Zero()};
         };
         struct Observation
         {
             Vec3 measurement;
             ObservationJacobian jacobian;
+            Vec3 direction;
+            BearingBasis basis;
         };
 
         static bool valid(const Parameters &p)
@@ -59,7 +68,10 @@ class RelativeStateEkf
                 std::isfinite(p.initial_position_floor) && p.initial_position_floor > 0 &&
                 std::isfinite(p.initial_velocity_std) && p.initial_velocity_std > 0 &&
                 std::isfinite(p.minimum_range) && p.minimum_range > 0 &&
-                std::isfinite(p.minimum_horizontal_range) && p.minimum_horizontal_range > 0 &&
+                std::isfinite(p.bearing_noise_floor) && p.bearing_noise_floor > 0 &&
+                std::isfinite(p.pole_cos_threshold) && p.pole_cos_threshold > 0 && p.pole_cos_threshold <= 1 &&
+                std::isfinite(p.max_bearing_innovation) && p.max_bearing_innovation > 0 &&
+                p.max_bearing_innovation < 0.5 * std::acos(-1.0) &&
                 std::isfinite(p.nis_gate) && p.nis_gate >= 0;
         }
 
@@ -128,12 +140,13 @@ class RelativeStateEkf
                 tether_diagnostics_.reason = geometry_error(initial, parameters_);
                 return false;
             }
-            Mat3 J;
-            J.col(0) = direction;
-            J.col(1) = range * Vec3{-ce * sa, ce * ca, 0};
-            J.col(2) = range * Vec3{-se * ca, -se * sa, ce};
+            const auto reference = observation(initial, parameters_);
+            Mat3 conversion;
+            conversion.col(0) = direction;
+            conversion.rightCols<2>() = range * reference->basis.transpose();
             Covariance covariance = Covariance::Zero();
-            covariance.topLeftCorner<3, 3>() = J * tether_covariance() * J.transpose() +
+            const Mat3 R = projected_covariance(measurement, *reference, parameters_);
+            covariance.topLeftCorner<3, 3>() = conversion * R * conversion.transpose() +
                 parameters_.initial_position_floor * parameters_.initial_position_floor * Mat3::Identity();
             covariance.bottomRightCorner<3, 3>() = velocity ? velocity_covariance() :
                 Mat3(parameters_.initial_velocity_std * parameters_.initial_velocity_std * Mat3::Identity());
@@ -189,32 +202,69 @@ class RelativeStateEkf
             if (!std::isfinite(range)) return "non-finite geometric range";
             if (range < p.minimum_range)
                 return "range below minimum: " + std::to_string(range) + " < " + std::to_string(p.minimum_range) + " m";
-            if (horizontal < p.minimum_horizontal_range)
-                return "overhead/near-vertical geometry: horizontal range " + std::to_string(horizontal) +
-                    " < " + std::to_string(p.minimum_horizontal_range) + " m; azimuth is ill-conditioned";
-            return "spherical observation Jacobian contains NaN or infinity";
+            return "non-finite projected bearing observation";
+        }
+
+        static Vec3 measured_direction(const Vec3 &measurement)
+        {
+            const double azimuth = measurement(1), elevation = measurement(2);
+            return {std::cos(elevation) * std::cos(azimuth),
+                std::cos(elevation) * std::sin(azimuth), std::sin(elevation)};
+        }
+
+        static BearingBasis tangent_basis(const Vec3 &direction)
+        {
+            // H and R uses this basis:
+            // to project onto the tangent plane of the unit sphere.
+            // this projection will also be considered in the computation of the innovation.
+            Eigen::Index axis;
+            direction.cwiseAbs().minCoeff(&axis);
+            const Vec3 seed = Vec3::Unit(axis);
+            const Vec3 first = (seed - direction * direction.dot(seed)).normalized();
+            BearingBasis basis;
+            basis.row(0) = first.transpose();
+            basis.row(1) = direction.cross(first).transpose();
+            return basis;
         }
 
         static std::optional<Observation> observation(const State &state, const Parameters &p)
         {
             if (!valid(p) || !state.allFinite())
                 return std::nullopt;
-            const double rx = state(0), ry = state(1), rz = state(2);
-            const double horizontal = std::hypot(rx, ry), range = std::hypot(horizontal, rz);
-            if (!std::isfinite(range) || range < p.minimum_range ||
-                horizontal < p.minimum_horizontal_range)
+            const double range = state.head<3>().stableNorm();
+            if (!std::isfinite(range) || range < p.minimum_range)
                 return std::nullopt;
-            const double s2 = horizontal * horizontal, rho2 = range * range;
             Observation output;
-            output.measurement = Vec3{range, std::atan2(ry, rx), std::atan2(rz, horizontal)};
+            output.direction = state.head<3>() / range;
+            output.basis = tangent_basis(output.direction);
+            output.measurement = Vec3{range, 0, 0}; // B*u is zero at this frozen reference.
             output.jacobian.setZero();
-            output.jacobian.block<1, 3>(0, 0) << rx / range, ry / range, rz / range;
-            output.jacobian.block<1, 3>(1, 0) << -ry / s2, rx / s2, 0;
-            output.jacobian.block<1, 3>(2, 0) << -rx * rz / (rho2 * horizontal),
-                -ry * rz / (rho2 * horizontal), horizontal / rho2;
-            if (!output.jacobian.allFinite())
+            output.jacobian.block<1, 3>(0, 0) = output.direction.transpose();
+            output.jacobian.block<2, 3>(1, 0) = output.basis / range;
+            if (!output.basis.allFinite() || !output.jacobian.allFinite())
                 return std::nullopt;
             return output;
+        }
+
+        static Mat3 projected_covariance(const Vec3 &measurement, const Observation &reference,
+            const Parameters &p)
+        {
+            const double ca = std::cos(measurement(1)), sa = std::sin(measurement(1));
+            const double ce = std::cos(measurement(2)), se = std::sin(measurement(2));
+            Eigen::Matrix<double, 3, 2> angles;
+            angles << -ce * sa, -se * ca, ce * ca, -se * sa, 0, ce;
+            const Eigen::Matrix2d angular = p.tether_std.tail<2>().array().square().matrix().asDiagonal();
+            const Eigen::Matrix2d projected = reference.basis * angles * angular * angles.transpose() * reference.basis.transpose();
+            // A first-order angle model loses a bearing variance at the pole. Blend
+            // to an explicit conservative envelope, not a tiny numerical epsilon.
+            const double cosine = std::min(std::abs(ce), reference.direction.head<2>().norm());
+            const double weight = std::clamp(1.0 - cosine / p.pole_cos_threshold, 0.0, 1.0);
+            const double envelope = angular.trace();
+            Mat3 covariance = Mat3::Zero();
+            covariance(0, 0) = p.tether_std(0) * p.tether_std(0);
+            covariance.bottomRightCorner<2, 2>() = (1 - weight) * projected +
+                (weight * envelope + p.bearing_noise_floor * p.bearing_noise_floor) * Eigen::Matrix2d::Identity();
+            return (0.5 * (covariance + covariance.transpose())).eval();
         }
 
         bool correct_tether(const Vec3 &measurement)
@@ -238,9 +288,25 @@ class RelativeStateEkf
                 tether_diagnostics_.reason = geometry_error(x, parameters_);
                 return false;
             }
-            Vec3 innovation = measurement - predicted->measurement;
-            innovation(1) = std::atan2(std::sin(innovation(1)), std::cos(innovation(1)));
-            return update(innovation, predicted->jacobian, tether_covariance(), tether_diagnostics_);
+            tether_diagnostics_.basis = predicted->basis;
+            const Vec3 direction = measured_direction(measurement);
+            const double alignment = std::clamp(predicted->direction.dot(direction), -1.0, 1.0);
+            const double angle = std::acos(alignment);
+            if (angle > parameters_.max_bearing_innovation)
+            {
+                tether_diagnostics_.result = Result::Outlier;
+                tether_diagnostics_.reason = "bearing disagreement exceeds local projection limit: angle=" +
+                    std::to_string(angle) + " rad, limit=" + std::to_string(parameters_.max_bearing_innovation) + " rad";
+                return false;
+            }
+            Vec3 innovation;
+            // nu = [ rho_m - rho_pred ]
+            //      [  B(u_m - u_pred) ]
+            // B is the basis matrix, so the innovation is no azimuth/elevation residuals.
+            innovation(0) = measurement(0) - predicted->measurement(0);
+            innovation.tail<2>() = predicted->basis * (direction - predicted->direction);
+            return update(innovation, predicted->jacobian,
+                projected_covariance(measurement, *predicted, parameters_), tether_diagnostics_);
         }
 
         bool correct_velocity(const Vec3 &velocity)
@@ -287,22 +353,21 @@ class RelativeStateEkf
             if (measurement(0) < parameters_.minimum_range)
                 return "measured range below minimum: " + std::to_string(measurement(0)) + " < " +
                     std::to_string(parameters_.minimum_range) + " m";
-            if (std::abs(measurement(2)) > 0.5 * std::acos(-1.0))
-                return "elevation outside [-pi/2, pi/2]: " + std::to_string(measurement(2)) + " rad";
             return {};
         }
         bool valid_measurement(const Vec3 &measurement) const
         {
-            return measurement.allFinite() && measurement(0) >= parameters_.minimum_range &&
-                std::abs(measurement(2)) <= 0.5 * std::acos(-1.0);
+            // The plugin adds Gaussian noise before publishing; noisy elevation can
+            // cross +/-pi/2. Periodic trigonometric conversion preserves those samples.
+            return measurement.allFinite() && measurement(0) >= parameters_.minimum_range;
         }
-        Mat3 tether_covariance() const { return parameters_.tether_std.array().square().matrix().asDiagonal(); }
         Mat3 velocity_covariance() const { return parameters_.velocity_std.array().square().matrix().asDiagonal(); }
 
         bool update(const Vec3 &innovation, const ObservationJacobian &H, const Mat3 &R,
             Diagnostics &diagnostics)
         {
             diagnostics.innovation = innovation;
+            diagnostics.measurement_covariance = R;
             if (!innovation.allFinite() || !positive_covariance(R))
             {
                 diagnostics.result = Result::InvalidInput;
