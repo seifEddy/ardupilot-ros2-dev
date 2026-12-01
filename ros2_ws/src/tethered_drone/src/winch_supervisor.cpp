@@ -836,7 +836,7 @@ void WinchSupervisor::follow_station_at()
     feedforward.x += preview_velocity.x;
     feedforward.y += preview_velocity.y;
     geometry_msgs::msg::Vector3 velocity_pid_control;
-    velocity_pid_control.x = position_pid_[0].update(3.0, corrected_position->x, dt, feedforward.x);
+    velocity_pid_control.x = position_pid_[0].update(0.0, corrected_position->x, dt, feedforward.x);
     velocity_pid_control.y = position_pid_[1].update(0.0, corrected_position->y, dt, feedforward.y);
     velocity_pid_control.z = position_pid_[2].update(relative_altitude_m, corrected_position->z, dt, feedforward.z);
     if (!this->publish_local_velocity(velocity_pid_control))

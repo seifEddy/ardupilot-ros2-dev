@@ -32,7 +32,9 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     parameters.initial_position_floor = scalar("initial_position_floor", parameters.initial_position_floor);
     parameters.initial_velocity_std = scalar("initial_velocity_std", parameters.initial_velocity_std);
     parameters.minimum_range = scalar("minimum_range", parameters.minimum_range);
-    parameters.minimum_horizontal_range = scalar("minimum_horizontal_range", parameters.minimum_horizontal_range);
+    parameters.bearing_noise_floor = scalar("bearing_noise_floor", parameters.bearing_noise_floor);
+    parameters.pole_cos_threshold = scalar("pole_cos_threshold", parameters.pole_cos_threshold);
+    parameters.max_bearing_innovation = scalar("max_bearing_innovation", parameters.max_bearing_innovation);
     parameters.nis_gate = scalar("nis_gate", parameters.nis_gate);
     ekf_max_input_skew_ = scalar("max_input_skew", ekf_max_input_skew_);
     ekf_max_measurement_age_ = scalar("max_measurement_age", ekf_max_measurement_age_);
@@ -46,6 +48,7 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     ekf_valid_pub_ = this->create_publisher<std_msgs::msg::Bool>(tether + "/ekf/valid", 1);
     ekf_position_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/ekf/relative_position", 1);
     ekf_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/relative_velocity_estimated", 1);
+    ekf_tether_basis_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(tether + "/ekf/tether_basis", 1);
     ekf_covariance_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(tether + "/ekf/covariance", 1);
     const std::array<std::string, 2> sensors{"tether", "velocity"};
     for (std::size_t i = 0; i < sensors.size(); ++i)
@@ -342,6 +345,14 @@ void WinchSupervisor::publish_relative_ekf()
         std_msgs::msg::Int32 status;
         status.data = static_cast<int>(diagnostics[i].result);
         ekf_status_pub_[i]->publish(status);
+        if (i == 0)
+        {
+            std_msgs::msg::Float64MultiArray basis;
+            for (int row = 0; row < 2; ++row)
+                for (int column = 0; column < 3; ++column)
+                    basis.data.push_back(diagnostics[i].basis(row, column));
+            ekf_tether_basis_pub_->publish(basis);
+        }
         if (std::isfinite(diagnostics[i].nis))
         {
             std_msgs::msg::Float64 nis;

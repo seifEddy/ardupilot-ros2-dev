@@ -165,7 +165,7 @@ class WinchSupervisor : public rclcpp::Node
         std::shared_ptr<const nav_msgs::msg::Odometry> last_ekf_quad_, last_ekf_station_;
         rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ekf_valid_pub_;
         rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr ekf_position_pub_, ekf_velocity_pub_;
-        rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr ekf_covariance_pub_;
+        rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr ekf_covariance_pub_, ekf_tether_basis_pub_;
         std::array<rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr, 2> ekf_innovation_pub_;
         std::array<rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr, 2> ekf_nis_pub_;
         std::array<rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr, 2> ekf_status_pub_;

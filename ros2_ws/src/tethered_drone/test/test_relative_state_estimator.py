@@ -123,27 +123,32 @@ def test_relative_estimator_lifecycle(tmp_path, monkeypatch):
         previous_ekf_count = len(received["position"])
         previous_control_count = len(received["control_position"])
         run(0.5, position=(0.0, 0.0, 15.0))
+        assert received["valid"][-1]
+        assert received["reason"][-1] == ""
+        assert received["status"][-1] == 2  # Accepted directly overhead.
+        assert len(received["position"]) > previous_ekf_count
+        assert all(abs(a - b) < 1e-8 for a, b in zip(received["position"][-1], (0, 0, 15)))
+        # A coincident endpoint remains invalid; this is a physical direction ambiguity.
+        run(0.65, position=(0.0, 0.0, 0.0))
         assert not received["valid"][-1]
-        assert "overhead/near-vertical" in received["reason"][-1]
-        assert received["status"][-1] == 4  # InvalidGeometry, not a pole workaround.
-        assert len(received["position"]) == previous_ekf_count
+        assert received["status"][-1] == 3
         # Intelligent EMA continues publishing control feedback even when the EKF is invalid.
         assert len(received["control_position"]) > previous_control_count
         assert all(math.isfinite(value) for value in received["control_position"][-1])
 
-        run(0.5)
+        run(0.5, position=(0.0, 0.0, 15.0))
         assert received["valid"][-1]
         assert received["reason"][-1] == ""
         # A changed observation produces separate EMA and EKF histories.
-        run(0.3, position=(4.0, 4.0, 12.0))
+        run(0.3, position=(0.2, 0.1, 15.0))
         assert received["valid"][-1]
         assert abs(received["position"][-1][0] - received["control_position"][-1][0]) > 1e-5
         text = (tmp_path / "node.log").read_text()
         for reason in ("stale input", "clock moved backwards", "input receipt is in the future",
-                       "overhead/near-vertical", "condition cleared"):
+                       "measured range below minimum", "condition cleared"):
             assert reason in text
-        # Repeated overhead failures should be throttled rather than logged every tick.
-        assert text.count("[initialization]: failed") <= 3
+        # Repeated invalid measurements are throttled rather than logged every tick.
+        assert text.count("[tether correction]: rejected (status 3)") <= 3
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGINT)
