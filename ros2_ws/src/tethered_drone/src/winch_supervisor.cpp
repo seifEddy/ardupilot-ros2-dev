@@ -165,6 +165,7 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     const double lag = this->declare_parameter<double>("intelligent_ema.lag", 0.0);
     station_odometry_topic_ = this->declare_parameter<std::string>(
         "station_odometry_topic", "", filter_descriptor);
+    this->configure_relative_ekf(tether);
     if (filter_type_ == FilterType::INTELLIGENT_EMA_FILTER)
     {
         alpha_parameter_ = "intelligent_ema.alpha";
@@ -694,6 +695,9 @@ void WinchSupervisor::reset_pid()
 
 void WinchSupervisor::follow_station_at()
 {
+    // EKF runs in parallel for inspection; it never supplies control feedback.
+    if (relative_ekf_enabled_)
+        this->publish_relative_ekf();
     // Update diagnostics even when flight control is not active or inputs expire.
     const auto prediction = car_predictor_->prediction();
     geometry_msgs::msg::Vector3 preview_velocity;
@@ -832,7 +836,7 @@ void WinchSupervisor::follow_station_at()
     feedforward.x += preview_velocity.x;
     feedforward.y += preview_velocity.y;
     geometry_msgs::msg::Vector3 velocity_pid_control;
-    velocity_pid_control.x = position_pid_[0].update(0.0, corrected_position->x, dt, feedforward.x);
+    velocity_pid_control.x = position_pid_[0].update(3.0, corrected_position->x, dt, feedforward.x);
     velocity_pid_control.y = position_pid_[1].update(0.0, corrected_position->y, dt, feedforward.y);
     velocity_pid_control.z = position_pid_[2].update(relative_altitude_m, corrected_position->z, dt, feedforward.z);
     if (!this->publish_local_velocity(velocity_pid_control))

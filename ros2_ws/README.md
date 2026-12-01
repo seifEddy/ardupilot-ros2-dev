@@ -167,6 +167,52 @@ ros2 param set /controller intelligent_ema.lag 0.2
 
 A fixed lag horizon can reduce smoothing delay during approximately constant-velocity motion. The compensation is approximate during acceleration and turns, and larger horizons produce a larger position lead. Tune it against measured tracking error in SITL.
 
+### Parallel relative-state EKF (publish-only)
+
+`relative_estimator.type` selects `EKF` to run a parallel, publish-only estimator, or `LEGACY` to disable EKF monitoring. It never selects controller feedback. The controller always uses `filter_type`, currently `INTELLIGENT_EMA`, including when the EKF is enabled, invalid or rejecting measurements. Scalar corrected tether topics and the winch filter retain their existing settings. All `relative_ekf.*` parameters and the selector are read-only after startup. Change them in `config/tethered_drone_params.yaml` or a custom YAML, then restart the controller.
+
+To try the EKF with the configured station input, start a single controller instance:
+
+```bash
+ros2 run tethered_drone tethered_drone_node --ros-args \
+  --params-file ~/ardupilot-ros2-dev/ros2_ws/src/tethered_drone/config/tethered_drone_params.yaml \
+  -p relative_estimator.type:=EKF
+```
+
+Alternatively, set `relative_estimator.type: "EKF"` in a copied YAML and select it through the existing `controller.launch.py params_file:=/absolute/path/to/ekf.yaml` argument. The supplied YAML enables `EKF` monitoring alongside intelligent EMA. It currently uses `/car/ground_truth` for station odometry when run directly; `controller.launch.py` selects its own `station_odometry_topic` argument (default `/car/state`). Exact-overhead handling is deferred; a horizontal distance below `minimum_horizontal_range` (0.05 m by default) makes the EKF observation/estimate unavailable. That does not stop or change intelligent EMA feedback. There is no tangent-plane correction or denominator clamp. Use off-axis data to assess the general spherical EKF.
+
+The header `include/tethered_drone/relative_state_ekf.hpp` owns one six-state vector `[rx, ry, rz, vx, vy, vz]` and full 6x6 covariance. Position points from the fairlead to the UAV tether attachment and velocity is its derivative, expressed along fixed world ENU axes. It propagates constant relative velocity with actual elapsed time and continuous white-acceleration process covariance. The configured spectral densities have units m²/s³. It corrects raw range/azimuth/elevation using the nonlinear spherical observation and its Jacobian, wraps azimuth innovations, solves the innovation system with LLT and applies Joseph covariance updates. A fresh measured relative attachment velocity is a separate linear observation. The core accepts a full velocity covariance; the node currently uses the configurable world-axis `velocity_std` diagonal as a conservative approximation, not automatic attitude/twist covariance propagation.
+
+Initialization converts the first coherent raw tether triple to Cartesian position, propagates its covariance with a position floor, and optionally consumes a nearby velocity once as an uncertain prior. It never initializes to the requested target altitude. `tether_std` uses metres/radians/radians (currently 0.08 each); `velocity_std` uses m/s (0.3, 0.3, 0.2). The default 11.345 NIS gate is a starting three-residual 99% threshold, not a flight-tuned guarantee. Zero disables gating. Invalid inputs, geometry, outliers or numerical failures do not corrupt an accepted state.
+
+The adapter in `src/relative_state_estimator.cpp` runs from the existing 100 ms control timer. It samples the latest inputs, requiring a new message in every tether channel before another tether correction and a new message from both moving-platform odometry streams before another velocity correction. Intermediate faster samples are deliberately decimated. Tether scalars lack acquisition stamps: association uses ROS simulation receipt times with `max_input_skew` (0.05 s), not claimed exact sensor synchronization. Velocity streams also use this receipt-time tolerance. Events are ordered by receipt time; late events are discarded without replay. A temporary copy predicts to control time, preserving stored filter history. Pause does not repeatedly fuse cached samples; clock rewind clears the state and consumed IDs for reinitialization. A stamped combined tether interface and delayed-update replay remain future work.
+
+The EKF publishes position only on `/gz/tether/ekf/relative_position`. `/gz/tether/relative_position_corrected` continues to publish intelligent EMA (or the configured legacy filter) and supplies the PID feedback. The EKF has no path into the PID, yaw controller, car preview or winch controller. It can coast for `max_measurement_age` (0.5 s) after an accepted tether sample. Missing/rejected tether data beyond that age, invalid geometry or a failed prediction sets `/gz/tether/ekf/valid` false and withholds only the EKF state outputs. It does not gate intelligent EMA or the controller. Interpret retained EKF plot values together with the validity flag.
+
+For PlotJuggler, compare `/gz/tether/relative_position` (raw), `/gz/tether/relative_position_corrected` (intelligent EMA used by control), and `/gz/tether/ekf/relative_position` (EKF monitoring only). Add `/gz/tether/ekf/valid` alongside the EKF curves.
+
+Diagnostics are published on the controller timer while EKF mode is selected:
+
+- `/gz/tether/ekf/relative_position`: `Vector3`, EKF-only ENU relative position [m].
+- `/gz/tether/relative_velocity_estimated`: `Vector3`, EKF-only ENU relative velocity [m/s].
+- `/gz/tether/ekf/covariance`: `Float64MultiArray`, 36 row-major entries, state order `[rx, ry, rz, vx, vy, vz]` on both axes.
+- `/gz/tether/ekf/tether_innovation`: `Float64MultiArray`, `[range m, azimuth rad, elevation rad]`.
+- `/gz/tether/ekf/velocity_innovation`: `Float64MultiArray`, ENU `[vx, vy, vz]` m/s.
+- `/gz/tether/ekf/tether_nis`, `/gz/tether/ekf/velocity_nis`: `Float64`, last attempted finite NIS.
+- `/gz/tether/ekf/tether_status`, `/gz/tether/ekf/velocity_status`: `Int32`; 0 uninitialized, 1 initialized, 2 accepted, 3 invalid input, 4 invalid geometry, 5 outlier, 6 numerical failure.
+- `/gz/tether/ekf/invalid_reason`: `String`, current output-invalidity explanation; empty when `valid` is true.
+- `/gz/tether/ekf/valid`: `Bool`, current position availability. State outputs are not absolute car or UAV navigation estimates.
+
+EKF warnings identify each missing, stale or future-dated input, excessive receipt-time skew, discarded out-of-sequence events, initialization failure, invalid range/elevation, overhead geometry, invalid odometry quaternion/twist, prediction failures, covariance/LLT failures and NIS rejection. Timing and geometry warnings include measured values and limits. Output-unavailability warnings explain whether initialization, accepted-tether age, timestamps, prediction or geometry is preventing publication. Sensor-update rejection can occur while the estimate is still valid during its permitted coasting interval. Reusing an unchanged cached sample is normal and does not generate a warning.
+
+Warnings appear immediately when a category's failure code changes, then at most once every five wall-clock seconds for that code; recovery logs `condition cleared`. Throttling uses a steady clock so simulation pause/reset does not suppress diagnostics. `/clock` at zero and clock rewind are explicitly reported. To inspect the current output reason:
+
+```bash
+ros2 topic echo /gz/tether/ekf/invalid_reason
+```
+
+An isolated ROS integration regression checks sample coasting, staleness, clock rewind, domain rejection and reinitialization without a flight controller. It also confirms that intelligent EMA continues publishing controller feedback when the EKF is invalid and that their outputs have separate histories after a changed measurement. Pure-core regression tests cover the PDF's off-axis correction, numerical Jacobians, process covariance, velocity coupling, noisy replay, angle wrapping and invalid-input/domain rejection. The general model is not validated for the existing overhead target or a real sagging cable.
+
 ### Position controller and target altitude
 
 RAW and EMA reconstruct the aircraft attachment position relative to the station fairlead from corrected endpoint range, azimuth, and elevation. Intelligent EMA uses the Cartesian predictor above. Angles are in radians and the vector uses Gazebo world ENU axes.
@@ -182,7 +228,7 @@ D_i = low_pass(−(position_corrected_i − previous_position_i) / dt)
 v_i = clamp(kp_i × error_i + I_i + kd_i × D_i, min_velocity_i, max_velocity_i)
 ```
 
-The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead. Three independent position PID loops produce world ENU velocity commands. With `station_velocity_feedforward=true`, the controller adds the station attachment velocity and subtracts the aircraft attachment's rotational velocity to command the aircraft body centre. Feed-forward participates in the aircraft's own velocity saturation and anti-windup. ArduPilot's inner velocity and attitude controllers track these commands in GUIDED mode. X and Y targets stay at zero.
+The current test target is `(3.0, 0.0, target_altitude_z)` metres relative to the fairlead; X and Y are hardcoded in `follow_station_at()`. Three independent position PID loops produce world ENU velocity commands. With `station_velocity_feedforward=true`, the controller adds the station attachment velocity and subtracts the aircraft attachment's rotational velocity to command the aircraft body centre. Feed-forward participates in the aircraft's own velocity saturation and anti-windup. ArduPilot's inner velocity and attitude controllers track these commands in GUIDED mode. The X offset provides an off-axis test case for the spherical EKF; it does not fix its vertical-axis singularity.
 
 Velocity setpoints use an outer heading-to-yaw-rate controller from
 `include/tethered_drone/yaw_controller.hpp`. The reference is the measured car

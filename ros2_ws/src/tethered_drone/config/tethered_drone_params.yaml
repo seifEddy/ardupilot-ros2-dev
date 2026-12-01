@@ -12,8 +12,23 @@ controller:
       alpha: 0.05
       # Prediction horizon / estimated smoothing lag, in seconds.
       lag: 1.9
-    # Empty for a fixed station. Use /car/state for the mobile station (integrated noisy velocity).
-    station_odometry_topic: "/car/state"
+    # Parallel estimation only. Controller feedback always uses filter_type above.
+    # EKF publishes dedicated diagnostics and is undefined on the vertical tether axis.
+    relative_estimator:
+      type: "EKF"         # Startup: EKF monitoring, or LEGACY to disable it.
+    relative_ekf:
+      acceleration_spectral_density: [0.5, 0.5, 0.25] # m^2/s^3
+      tether_std: [0.08, 0.08, 0.08] # range [m], azimuth [rad], elevation [rad]
+      velocity_std: [0.3, 0.3, 0.2] # world relative-velocity uncertainty [m/s]
+      initial_position_floor: 0.25 # m; added to converted initial covariance
+      initial_velocity_std: 1.0   # m/s if no velocity prior is available
+      minimum_range: 0.1          # m
+      minimum_horizontal_range: 0.05 # m; general model domain, not an overhead fix
+      nis_gate: 11.345            # 3D 99% starting gate; 0 disables gating
+      max_input_skew: 0.05       # s; approximate receipt-time grouping
+      max_measurement_age: 0.5   # s; also maximum coast since accepted tether
+    # Empty for a fixed station. Use /car/ground_truth for the mobile station.
+    station_odometry_topic: "/car/ground_truth"
     # Command-driven planar bicycle preview; no Kalman filter or noise estimation.
     car_prediction:
       enabled: true
