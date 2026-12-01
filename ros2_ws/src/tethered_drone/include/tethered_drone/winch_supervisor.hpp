@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <chrono>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -8,6 +10,7 @@
 
 #include "tethered_drone/car_state_predictor.hpp"
 #include "tethered_drone/estimator.hpp"
+#include "tethered_drone/relative_state_ekf.hpp"
 #include "tethered_drone/pid.hpp"
 #include "tethered_drone/winch_controller.hpp"
 #include "tethered_drone/yaw_controller.hpp"
@@ -26,6 +29,9 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <std_msgs/msg/float64.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/float64_multi_array.hpp>
+#include <std_msgs/msg/int32.hpp>
+#include <std_msgs/msg/string.hpp>
 
 class WinchSupervisor : public rclcpp::Node
 {
@@ -140,6 +146,30 @@ class WinchSupervisor : public rclcpp::Node
         std::string station_odometry_topic_;
         std::unique_ptr<Estimator<geometry_msgs::msg::Vector3>> position_estimator_;
         std::shared_ptr<const std_msgs::msg::Float64> last_position_range_;
+        void configure_relative_ekf(const std::string &tether);
+        void publish_relative_ekf();
+        void report_relative_ekf(const std::string &category, const std::string &reason,
+            const std::string &detail = "");
+        struct EkfLog
+        {
+            std::string reason;
+            std::chrono::steady_clock::time_point last_logged{};
+        };
+        std::map<std::string, EkfLog> ekf_logs_;
+        rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ekf_invalid_reason_pub_;
+        RelativeStateEkf relative_ekf_;
+        bool relative_ekf_enabled_{false};
+        double ekf_max_input_skew_{0.05}, ekf_max_measurement_age_{0.5};
+        std::optional<rclcpp::Time> ekf_time_, last_ekf_tick_, last_ekf_tether_time_;
+        std::shared_ptr<const std_msgs::msg::Float64> last_ekf_range_, last_ekf_azimuth_, last_ekf_elevation_;
+        std::shared_ptr<const nav_msgs::msg::Odometry> last_ekf_quad_, last_ekf_station_;
+        rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ekf_valid_pub_;
+        rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr ekf_position_pub_, ekf_velocity_pub_;
+        rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr ekf_covariance_pub_;
+        std::array<rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr, 2> ekf_innovation_pub_;
+        std::array<rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr, 2> ekf_nis_pub_;
+        std::array<rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr, 2> ekf_status_pub_;
+
         // For demonstrations purposes
         geometry_msgs::msg::Vector3 demo_station_position;
 

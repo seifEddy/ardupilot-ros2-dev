@@ -16,6 +16,7 @@ find_package(mavros_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(sensor_msgs   REQUIRED)
+find_package(Eigen3 REQUIRED)
 
 # ── C++ node ──────────────────────────────────────────────────────────────────
 add_executable(robot_controller_node src/robot_controller_node.cpp)
@@ -47,6 +48,7 @@ install(DIRECTORY include/
 add_executable(tethered_drone_node
   src/tethered_drone_node.cpp
   src/winch_supervisor.cpp
+  src/relative_state_estimator.cpp
 )
 
 target_include_directories(tethered_drone_node PUBLIC
@@ -65,6 +67,8 @@ ament_target_dependencies(tethered_drone_node
   nav_msgs
   std_msgs)
 
+target_link_libraries(tethered_drone_node Eigen3::Eigen)
+
 install(TARGETS tethered_drone_node
   DESTINATION lib/${PROJECT_NAME})
 
@@ -80,6 +84,14 @@ if(BUILD_TESTING)
   target_include_directories(test_car_dead_reckoning PRIVATE include)
   target_compile_features(test_car_dead_reckoning PRIVATE cxx_std_17)
   ament_target_dependencies(test_car_dead_reckoning nav_msgs)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_relative_state_estimator test/test_relative_state_estimator.py
+    TIMEOUT 30
+    ENV "RELATIVE_EKF_NODE=$<TARGET_FILE:tethered_drone_node>" "PYTHONNOUSERSITE=1")
+  ament_add_gtest(test_relative_state_ekf test/test_relative_state_ekf.cpp)
+  target_include_directories(test_relative_state_ekf PRIVATE include)
+  target_compile_features(test_relative_state_ekf PRIVATE cxx_std_17)
+  target_link_libraries(test_relative_state_ekf Eigen3::Eigen)
   add_executable(tune_yaw_controller EXCLUDE_FROM_ALL test/tune_yaw_controller.cpp)
   target_include_directories(tune_yaw_controller PRIVATE include)
   target_compile_features(tune_yaw_controller PRIVATE cxx_std_17)
