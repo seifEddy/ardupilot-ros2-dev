@@ -57,7 +57,8 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
                  "-p", "mavros_namespace:=" + mavros, "-p", "tether_namespace:=" + prefix,
                  "-p", "station_odometry_topic:=/feedback_test/car",
                  "-p", "station_velocity_feedforward:=false", "-p", "car_prediction.enabled:=false",
-                 "-p", "winch.enabled:=false", "-p", "yaw.enabled:=false"]
+                 "-p", "winch.enabled:=false", "-p", "yaw.enabled:=false",
+                 "-p", "target_altitude_z:=15.0"]
     # Unit proportional gains make the commanded velocity reveal the PID feedback.
     for axis in ("x", "y", "z"):
         for name, value in (("kp", 1.0), ("ki", 0.0), ("kd", 0.0),
