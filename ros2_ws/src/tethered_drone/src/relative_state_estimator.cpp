@@ -9,10 +9,6 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     rcl_interfaces::msg::ParameterDescriptor startup;
     startup.read_only = true;
     startup.description = "Startup relative-state estimator setting";
-    const auto type = this->declare_parameter<std::string>("relative_estimator.type", "LEGACY", startup);
-    if (type != "LEGACY" && type != "EKF")
-        throw std::invalid_argument("relative_estimator.type must be LEGACY or EKF");
-    relative_ekf_enabled_ = type == "EKF";
     RelativeStateEkf::Parameters parameters;
     const auto vector = [this, &startup](const std::string &name, const RelativeStateEkf::Vec3 &defaults)
     {
@@ -42,7 +38,7 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
         ekf_max_input_skew_ <= 0 || !std::isfinite(ekf_max_measurement_age_) ||
         ekf_max_measurement_age_ <= 0 || ekf_max_input_skew_ > ekf_max_measurement_age_)
         throw std::invalid_argument("Invalid relative EKF parameters");
-    if (!relative_ekf_enabled_)
+    if (filter_type_ != FilterType::EKF)
         return;
     ekf_invalid_reason_pub_ = this->create_publisher<std_msgs::msg::String>(tether + "/ekf/invalid_reason", 1);
     ekf_valid_pub_ = this->create_publisher<std_msgs::msg::Bool>(tether + "/ekf/valid", 1);
@@ -58,7 +54,7 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
         ekf_nis_pub_[i] = this->create_publisher<std_msgs::msg::Float64>(prefix + "_nis", 1);
         ekf_status_pub_[i] = this->create_publisher<std_msgs::msg::Int32>(prefix + "_status", 1);
     }
-    RCLCPP_INFO(this->get_logger(), "Relative EKF monitoring enabled: publish-only; controller retains its configured filter.");
+    RCLCPP_INFO(this->get_logger(), "Relative EKF enabled: its position and velocity supply controller feedback.");
 }
 
 // Use wall-monotonic time: a paused or rewound simulation must not break throttling.
@@ -85,6 +81,9 @@ void WinchSupervisor::report_relative_ekf(const std::string &category, const std
 
 void WinchSupervisor::publish_relative_ekf()
 {
+    // Never leave an old valid state available to the controllers after failure.
+    ekf_position_.reset();
+    ekf_velocity_.reset();
     const auto now = this->now();
     const bool rewound = last_ekf_tick_ && now < *last_ekf_tick_;
     if (rewound)
@@ -316,8 +315,10 @@ void WinchSupervisor::publish_relative_ekf()
         geometry_msgs::msg::Vector3 output;
         output.x = current.state()(0); output.y = current.state()(1); output.z = current.state()(2);
         position = output;
+        ekf_position_ = output;
         ekf_position_pub_->publish(output);
         output.x = current.state()(3); output.y = current.state()(4); output.z = current.state()(5);
+        ekf_velocity_ = output;
         ekf_velocity_pub_->publish(output);
         std_msgs::msg::Float64MultiArray covariance;
         covariance.layout.dim.resize(2);

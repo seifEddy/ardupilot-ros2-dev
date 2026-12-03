@@ -1,21 +1,9 @@
 controller:
   ros__parameters:
     use_sim_time: true
-    # Startup filter selection. Supported values are RAW, EMA and INTELLIGENT_EMA.
-    filter_type: "INTELLIGENT_EMA"
-    # Alpha can be changed at runtime through /controller.
-    ema:
-      # corrected = alpha * measurement + (1 - alpha) * previous
-      # The first valid measurement initializes the estimate directly.
-      alpha: 0.075
-    intelligent_ema:
-      alpha: 0.05
-      # Prediction horizon / estimated smoothing lag, in seconds.
-      lag: 1.9
-    # Parallel estimation only. Controller feedback always uses filter_type above.
-    # EKF publishes dedicated diagnostics; projected bearing supports overhead geometry.
-    relative_estimator:
-      type: "EKF"         # Startup: EKF monitoring, or LEGACY to disable it.
+    # Single startup feedback selector: RAW or EKF. Restart to change it.
+    filter_type: "EKF"
+    # EKF uses projected bearing residuals; RAW directly converts range/angles.
     relative_ekf:
       acceleration_spectral_density: [0.5, 0.5, 0.25] # m^2/s^3
       tether_std: [0.08, 0.08, 0.08] # range [m], azimuth [rad], elevation [rad]
@@ -59,7 +47,7 @@ controller:
       rate_feedforward: true # add measured car angular Z (planar approximation)
     # Position PID -> velocity [m/s]. Gains kp [1/s], ki [1/s^2], kd [dimensionless].
     # Integral limit bounds the I contribution [m/s]; derivative_tau is in seconds.
-    # Headless turning tuning: INTELLIGENT_EMA alpha 0.05 and lag 1.9 s.
+    # Historical gains: revalidate tracking after changing the feedback source.
     # These parameters can also be changed at runtime through /controller.
     pid:
       x:
@@ -97,5 +85,5 @@ controller:
       # Fixed-station limits. The car launch overlays tethered_car_winch_params.yaml.
       max_payout_speed: 2.0  # m/s, independent of aircraft limits
       max_retract_speed: 2.0 # m/s
-      tension_filter_tau: 0.04 # s, independent of position EMA
+      tension_filter_tau: 0.04 # s, independent of the relative-state selector
       radial_filter_tau: 0.08  # s
