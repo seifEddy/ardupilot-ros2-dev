@@ -113,6 +113,38 @@ All vectors use fixed world ENU axes, from the fairlead toward the aircraft teth
 
 EMA and intelligent EMA, their alpha/lag parameters, and the separate `relative_estimator.type` selector are removed. `filter.hpp` now contains only the RAW/EKF enum and parser; the unused templated `Filter`/`Estimator` implementation is removed. Per-scalar and `anchor_force_corrected` EMA topics are no longer published; plot the raw scalar topics or the dedicated winch diagnostics instead. The EKF uses range plus projected unit-bearing residuals.
 
+### Ground truth versus noisy telemetry and EKF
+
+The tether plugin publishes a clean copy of each sensor-like measurement under `/tether/ground_truth/`; `gazebo_bridge.launch.py` exposes these under `/gz/tether/ground_truth/` for both fixed and mobile tether worlds. Existing `/gz/tether/<name>` measurements retain their configured noise. Compare matching `length`, `range`, `extension`, `payout_rate`, `tension`, `azimuth`, `elevation`, `drum_load_torque`, and `anchor_force` topics directly. Motor diagnostics already have no synthetic noise and are unchanged.
+
+For PlotJuggler, overlay x/y/z components of:
+
+- `/gz/tether/ground_truth/relative_position`: true fairlead-to-UAV attachment vector [m].
+- `/gz/tether/relative_position`: Cartesian reconstruction from noisy tether measurements [m].
+- `/gz/tether/ekf/relative_position`: EKF position [m], available with `filter_type=EKF`.
+
+Overlay these velocity components as well:
+
+- `/gz/tether/ground_truth/relative_velocity`: true UAV attachment velocity minus fairlead velocity [m/s].
+- `/gz/tether/relative_velocity_estimated`: EKF relative velocity [m/s].
+- `/gz/tether/relative_velocity_corrected`: the selected RAW measured or EKF estimated relative velocity [m/s].
+
+Truth is computed directly from Gazebo link states, including rotation of both attachment offsets. It is not reconstructed from noisy angles or MAVROS navigation origins. All relative vectors use fixed world ENU axes, from the fairlead toward the UAV tether attachment. Relative velocity is the derivative of that vector in these fixed axes; it is not the reel payout rate or the UAV body-centre velocity.
+
+`/gz/tether/ground_truth/relative_state` additionally provides `nav_msgs/msg/Odometry` with a simulation acquisition stamp. Its pose position and linear twist contain the same relative truth. Its virtual parent frame `tether_fairlead_world` is centred on the fairlead; virtual child `tether_uav_attachment_world` is centred on the UAV attachment. Both have world-aligned axes, so orientation is identity and angular twist is zero/unused. These are diagnostic frames; the plugin broadcasts no corresponding TF. The message is not absolute UAV odometry.
+
+Vector3 and Float64 topics have no header; latest-sample overlays include asynchronous sampling effects. Use stamped truth and recorded simulation time for quantitative alignment, and include `/gz/tether/ekf/valid` when interpreting retained EKF plot values. Ground truth is diagnostic only: no truth subscription is added to the supervisor or estimator. It is published at the existing tether `publish_rate` and is available without the controller running.
+
+Rebuild `TetherPlugin` and the ROS package, source the ROS install, then restart Gazebo and the bridge. The plugin library must be rebuilt even when the startup script can already find an older library:
+
+```bash
+cd ~/ardupilot-ros2-dev/ardupilot_ws/gz_ws/src/ardupilot_gazebo
+CCACHE_DISABLE=1 cmake --build build --target TetherPlugin -j4
+cd ~/ardupilot-ros2-dev/ros2_ws
+colcon build --packages-select tethered_drone
+source install/setup.bash
+```
+
 ### Projected-bearing relative-state EKF
 
 `filter_type: EKF` both enables the EKF and selects its output as controller feedback. `filter_type: RAW` skips EKF execution and its dedicated publishers. The selector and all `relative_ekf.*` settings are read-only after startup. Set them in `config/tethered_drone_params.yaml` or a custom YAML, then restart. The supplied YAML uses `/car/ground_truth` for station odometry when run directly; `controller.launch.py` defaults its `station_odometry_topic` argument to `/car/state`. Keep world and MAVROS ENU axes aligned.

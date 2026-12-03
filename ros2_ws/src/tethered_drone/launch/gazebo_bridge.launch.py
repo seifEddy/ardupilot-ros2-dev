@@ -58,6 +58,17 @@ def configure_bridge(context):
             "motor_torque", "motor_integral", "rate_target",
         ):
             mappings.append((f"/tether/{name}", f"/gz/tether/{name}", "std_msgs/msg/Float64", "Double"))
+        for name in (
+            "length", "range", "extension", "payout_rate", "tension",
+            "azimuth", "elevation", "drum_load_torque",
+        ):
+            mappings.append((f"/tether/ground_truth/{name}", f"/gz/tether/ground_truth/{name}",
+                             "std_msgs/msg/Float64", "Double"))
+        for name in ("anchor_force", "relative_position", "relative_velocity"):
+            mappings.append((f"/tether/ground_truth/{name}", f"/gz/tether/ground_truth/{name}",
+                             "geometry_msgs/msg/Vector3", "Vector3d"))
+        mappings.append(("/tether/ground_truth/relative_state", "/gz/tether/ground_truth/relative_state",
+                         "nav_msgs/msg/Odometry", "Odometry"))
         for name in ("motor_saturated", "rate_active"):
             mappings.append((f"/tether/{name}", f"/gz/tether/{name}", "std_msgs/msg/Bool", "Boolean"))
         mappings.append(("/tether/anchor_force", "/gz/tether/anchor_force", "geometry_msgs/msg/Vector3", "Vector3d"))
