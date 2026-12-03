@@ -155,26 +155,16 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
             return result;
         });
     rcl_interfaces::msg::ParameterDescriptor filter_descriptor;
-    filter_descriptor.description = "Startup tether measurement filter selection";
+    filter_descriptor.description = "Startup relative-state feedback source: RAW or EKF";
     filter_descriptor.read_only = true;
     const auto filter_type = this->declare_parameter<std::string>(
         "filter_type", "RAW", filter_descriptor);
     filter_type_ = filter_type_from_string(filter_type);
-    ema_alpha_ = this->declare_parameter<double>("ema.alpha", 0.1);
-    const double intelligent_alpha = this->declare_parameter<double>("intelligent_ema.alpha", 0.1);
-    const double lag = this->declare_parameter<double>("intelligent_ema.lag", 0.0);
     station_odometry_topic_ = this->declare_parameter<std::string>(
         "station_odometry_topic", "", filter_descriptor);
     this->configure_relative_ekf(tether);
-    if (filter_type_ == FilterType::INTELLIGENT_EMA_FILTER)
-    {
-        alpha_parameter_ = "intelligent_ema.alpha";
-        ema_alpha_ = intelligent_alpha;
-        position_estimator_ = std::make_unique<Estimator<geometry_msgs::msg::Vector3>>(
-            filter_type_, intelligent_alpha, false, lag);
-    }
     // The predictor owns the station state and command subscriptions.
-    // Measured station velocity still drives the winch and intelligent EMA.
+    // Measured station velocity supplies feed-forward and the EKF velocity observation.
     car_predictor_ = std::make_unique<CarStatePredictor>(*this, station_odometry_topic_);
     car_preview_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(
         "/car/prediction_velocity", 1);
@@ -187,15 +177,15 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     this->subscribe_to(mavros + "/local_position/velocity_local", quad_.local_velocity);
     this->subscribe_to(mavros + "/global_position/rel_alt", quad_.relative_altitude);
 
-    this->subscribe_to_tether(tether + "/length", tether_.length, corrected_tether_.length);
-    this->subscribe_to_tether(tether + "/range", tether_.range, corrected_tether_.range);
-    this->subscribe_to_tether(tether + "/extension", tether_.extension, corrected_tether_.extension);
-    this->subscribe_to_tether(tether + "/payout_rate", tether_.payout_rate, corrected_tether_.payout_rate);
-    this->subscribe_to_tether(tether + "/tension", tether_.tension, corrected_tether_.tension);
-    this->subscribe_to_tether(tether + "/azimuth", tether_.azimuth, corrected_tether_.azimuth, true);
-    this->subscribe_to_tether(tether + "/elevation", tether_.elevation, corrected_tether_.elevation);
-    this->subscribe_to_tether(tether + "/drum_load_torque", tether_.drum_load_torque, corrected_tether_.drum_load_torque);
-    this->subscribe_to_tether(tether + "/anchor_force", tether_.anchor_force, corrected_tether_.anchor_force);
+    this->subscribe_to(tether + "/length", tether_.length);
+    this->subscribe_to(tether + "/range", tether_.range);
+    this->subscribe_to(tether + "/extension", tether_.extension);
+    this->subscribe_to(tether + "/payout_rate", tether_.payout_rate);
+    this->subscribe_to(tether + "/tension", tether_.tension);
+    this->subscribe_to(tether + "/azimuth", tether_.azimuth);
+    this->subscribe_to(tether + "/elevation", tether_.elevation);
+    this->subscribe_to(tether + "/drum_load_torque", tether_.drum_load_torque);
+    this->subscribe_to(tether + "/anchor_force", tether_.anchor_force);
 
     this->subscribe_to(tether + "/motor_saturated", motor_saturated_);
     this->subscribe_to(tether + "/motor_torque", motor_torque_);
@@ -229,6 +219,11 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     corrected_position_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(
         tether + "/relative_position_corrected", 1);
 
+    selected_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(
+        tether + "/relative_velocity_corrected", 1);
+    selected_state_valid_pub_ = this->create_publisher<std_msgs::msg::Bool>(
+        tether + "/relative_state_valid", 1);
+
     mode_client_ = this->create_client<mavros_msgs::srv::SetMode>(mavros + "/set_mode");
     arm_client_ = this->create_client<mavros_msgs::srv::CommandBool>(mavros + "/cmd/arming");
     takeoff_client_ = this->create_client<mavros_msgs::srv::CommandTOL>(mavros + "/cmd/takeoff");
@@ -257,48 +252,6 @@ void WinchSupervisor::subscribe_to(const std::string &topic, Received<Message> &
         {
             sample.message = std::move(message);
             sample.received_at = this->now();
-        }));
-}
-
-template<typename Message>
-void WinchSupervisor::subscribe_to_tether(const std::string &topic, Received<Message> &raw,
-    Received<Message> &corrected, bool wrap_angle)
-{
-    using State = std::conditional_t<std::is_same_v<Message, std_msgs::msg::Float64>,
-        double, geometry_msgs::msg::Vector3>;
-    // Velocity propagates the Cartesian position estimate. Other telemetry uses EMA.
-    const auto measurement_filter = filter_type_ == FilterType::INTELLIGENT_EMA_FILTER
-        ? FilterType::EMA_FILTER : filter_type_;
-    auto estimator = std::make_shared<Estimator<State>>(measurement_filter, ema_alpha_, wrap_angle);
-    auto publisher = this->create_publisher<Message>(topic + "_corrected", 1);
-    subscriptions_.push_back(this->create_subscription<Message>(
-        topic, rclcpp::SensorDataQoS(),
-        [this, &raw, &corrected, estimator, publisher](std::shared_ptr<const Message> message)
-        {
-            raw.message = std::move(message);
-            raw.received_at = this->now();
-            State measurement;
-            if constexpr (std::is_same_v<Message, std_msgs::msg::Float64>)
-                measurement = raw.message->data;
-            else
-                measurement = *raw.message;
-            const double alpha = this->get_parameter(alpha_parameter_).as_double();
-
-            if (estimator->set_alpha(alpha))
-            {
-                ema_alpha_ = alpha;
-            }
-            estimator->predict();
-            if (!estimator->correct(measurement))
-                return;
-            auto output = std::make_shared<Message>();
-            if constexpr (std::is_same_v<Message, std_msgs::msg::Float64>)
-                output->data = estimator->get_state();
-            else
-                *output = estimator->get_state();
-            corrected.message = output;
-            corrected.received_at = raw.received_at;
-            publisher->publish(*output);
         }));
 }
 
@@ -388,13 +341,12 @@ void WinchSupervisor::control_winch()
         const double age = (time - sample.received_at).seconds();
         return sample.message && age >= 0 && age <= 0.25;
     };
-    const auto position = relative_position(tether_);
-    const auto velocity = this->relative_velocity();
-    const double odometry_age = (time - quad_.odometry.received_at).seconds();
+    const auto &position = selected_position_;
+    const auto &velocity = selected_velocity_;
+    const double state_age = (time - selected_state_time_).seconds();
     if (!this->get_parameter("winch.enabled").as_bool() || !this->guided_and_armed() ||
-        !fresh(tether_.range) || !fresh(tether_.azimuth) || !fresh(tether_.elevation) ||
         !fresh(tether_.tension) || !fresh(tether_.payout_rate) || !fresh(motor_saturated_) ||
-        !position || !velocity || odometry_age < 0 || odometry_age > 0.5 ||
+        !position || !velocity || state_age < 0 || state_age > 0.25 ||
         !std::isfinite(tether_.tension.message->data) ||
         !std::isfinite(tether_.payout_rate.message->data))
     {
@@ -693,11 +645,45 @@ void WinchSupervisor::reset_pid()
     last_control_time_.reset();
 }
 
+void WinchSupervisor::update_relative_state()
+{
+    selected_position_.reset();
+    selected_velocity_.reset();
+    selected_state_time_ = this->now();
+    const auto fresh = [this](const auto &sample)
+    {
+        const double age = (selected_state_time_ - sample.received_at).seconds();
+        return sample.message && age >= 0.0 && age <= 1.0;
+    };
+    const auto raw = fresh(tether_.range) && fresh(tether_.azimuth) && fresh(tether_.elevation)
+        ? relative_position(tether_) : std::nullopt;
+    if (raw)
+        relative_position_pub_->publish(*raw);
+    if (filter_type_ == FilterType::EKF)
+    {
+        this->publish_relative_ekf();
+        selected_position_ = ekf_position_;
+        selected_velocity_ = ekf_velocity_;
+    }
+    else
+    {
+        selected_position_ = raw;
+        const double velocity_age = (selected_state_time_ - quad_.odometry.received_at).seconds();
+        if (raw && velocity_age >= 0.0 && velocity_age <= 0.5)
+            selected_velocity_ = this->relative_velocity();
+    }
+    if (selected_position_)
+        corrected_position_pub_->publish(*selected_position_);
+    if (selected_velocity_)
+        selected_velocity_pub_->publish(*selected_velocity_);
+    std_msgs::msg::Bool valid;
+    valid.data = selected_position_.has_value();
+    selected_state_valid_pub_->publish(valid);
+}
+
 void WinchSupervisor::follow_station_at()
 {
-    // EKF runs in parallel for inspection; it never supplies control feedback.
-    if (relative_ekf_enabled_)
-        this->publish_relative_ekf();
+    this->update_relative_state();
     // Update diagnostics even when flight control is not active or inputs expire.
     const auto prediction = car_predictor_->prediction();
     geometry_msgs::msg::Vector3 preview_velocity;
@@ -721,7 +707,7 @@ void WinchSupervisor::follow_station_at()
         }
     }
     car_preview_velocity_pub_->publish(preview_velocity);
-    // Use corrected range and angles to calculate world ENU velocity commands.
+    // Use the selected RAW/EKF relative position for world ENU velocity control.
     // This velocity can then be used to publish a local velocity setpoint to:
     //   -  Regulate the quad's XY position by minimizing the XY position error.
     //   -  Control its altitude relative to the station.
@@ -739,47 +725,9 @@ void WinchSupervisor::follow_station_at()
         const double age = (control_time - sample.received_at).seconds();
         return sample.message && age >= 0.0 && age <= 1.0;
     };
-    if (!fresh(tether_.range) || !fresh(tether_.azimuth) || !fresh(tether_.elevation) ||
-        !fresh(tether_.length))
-    {
-        this->reset_pid();
-        this->publish_local_velocity(geometry_msgs::msg::Vector3{});
-        return;
-    }
-    const auto raw_position = relative_position(tether_);
-    if (!raw_position)
-    {
-        this->reset_pid();
-        this->publish_local_velocity(geometry_msgs::msg::Vector3{});
-        return;
-    }
-    relative_position_pub_->publish(*raw_position);
-    auto corrected_position = relative_position(corrected_tether_);
-    if (position_estimator_)
-    {
-        corrected_position.reset();
-        if (raw_position)
-        {
-            if (last_position_range_ != tether_.range.message)
-            {
-                position_estimator_->set_alpha(this->get_parameter(alpha_parameter_).as_double());
-                position_estimator_->set_lag(this->get_parameter("intelligent_ema.lag").as_double());
-                const auto velocity = this->relative_velocity();
-                if (!velocity)
-                    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
-                        "Intelligent EMA has no fresh attachment velocity; applying EMA without lead.");
-                position_estimator_->predict(velocity.value_or(geometry_msgs::msg::Vector3{}));
-                if (position_estimator_->correct(*raw_position))
-                    last_position_range_ = tether_.range.message;
-            }
-            if (position_estimator_->is_valid())
-                corrected_position = position_estimator_->get_state();
-        }
-    }
-    if (corrected_position)
-        corrected_position_pub_->publish(*corrected_position);
-    if (!corrected_tether_.length.message || !corrected_tether_.anchor_force.message ||
-        !corrected_position)
+    const auto &corrected_position = selected_position_;
+    if (!fresh(tether_.length) || !std::isfinite(tether_.length.message->data) ||
+        tether_.length.message->data < 0.0 || !corrected_position)
     {
         this->reset_pid();
         this->publish_local_velocity(geometry_msgs::msg::Vector3{});
@@ -796,7 +744,7 @@ void WinchSupervisor::follow_station_at()
         return;
     }
     // when it is guided and armed, takeoff until reaching a third of the desired relative altitude.
-    if (corrected_tether_.length.message->data < relative_altitude_m / 3.0)
+    if (tether_.length.message->data < relative_altitude_m / 3.0)
     {
         this->reset_pid();
         RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
