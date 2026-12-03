@@ -1,0 +1,1632 @@
+{
+  "date": "2026-12-03",
+  "estimator": "committed projected-bearing EKF; no lag compensation",
+  "source_parent_commit": "c7b078b",
+  "source_plugin_commit": "f8b2303",
+  "selected_parameters": {
+    "acceleration_spectral_density": [
+      0.5,
+      0.5,
+      0.25
+    ],
+    "tether_std": [
+      0.15,
+      0.08,
+      0.08
+    ],
+    "velocity_std": [
+      0.8,
+      0.8,
+      0.2
+    ],
+    "max_input_skew": 0.05,
+    "max_measurement_age": 0.5
+  },
+  "profile": {
+    "duration_sim_seconds": 80,
+    "metric_window_sim_seconds": [
+      5,
+      80
+    ],
+    "target_relative_xyz_m": [
+      0,
+      0,
+      10
+    ],
+    "car_input": "/car/state (noisy dead reckoning)",
+    "phases": [
+      [
+        0,
+        12,
+        "hover",
+        0,
+        0
+      ],
+      [
+        12,
+        24,
+        "forward",
+        0.6,
+        0
+      ],
+      [
+        24,
+        36,
+        "left turn",
+        0.6,
+        0.15
+      ],
+      [
+        36,
+        44,
+        "stop",
+        0,
+        0
+      ],
+      [
+        44,
+        56,
+        "reverse",
+        -0.6,
+        0
+      ],
+      [
+        56,
+        68,
+        "right turn",
+        0.6,
+        -0.15
+      ],
+      [
+        68,
+        80,
+        "settle",
+        0,
+        0
+      ]
+    ],
+    "temporary_overrides": "camera rendering disabled; separate Gazebo partition, ROS domain, SITL data and UDP ports"
+  },
+  "noise_check": {
+    "range": {
+      "count": 500,
+      "std": 0.14950459297972526
+    },
+    "azimuth": {
+      "count": 500,
+      "std": 0.07967312731539977
+    },
+    "elevation": {
+      "count": 500,
+      "std": 0.07820524292648506
+    },
+    "tension": {
+      "count": 500,
+      "std": 0.0
+    }
+  },
+  "runs": {
+    "baseline": {
+      "stream_rate_hz": 20,
+      "stock_mavros_plugins": false,
+      "duration_sim_seconds": 80.0,
+      "metrics": {
+        "medium": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.33393469595798175,
+            0.4889726087590632,
+            0.06413045551137536
+          ],
+          "position_rmse_3d": 0.5955831668249952,
+          "position_p95_3d": 1.0332780875727006,
+          "velocity_rmse_xyz": [
+            0.20404573442350665,
+            0.22399270203062704,
+            0.03037171265177779
+          ],
+          "velocity_rmse_3d": 0.3045157356013176,
+          "mean_sigma_position": [
+            0.17642590139537295,
+            0.17820653726475305,
+            0.053378242435364646
+          ],
+          "position_2sigma_coverage": [
+            0.7847593582887701,
+            0.47058823529411764,
+            0.8997326203208557
+          ],
+          "mean_nees_6d": 13.564374316064727,
+          "median_tether_nis": 1.3074204418227584,
+          "median_velocity_nis": 0.6624937580960424,
+          "covariance_min_eigenvalue": 0.0023625732050909865,
+          "phase_rmse_3d": {
+            "hover": 0.14605354891384223,
+            "forward": 0.5976019843400334,
+            "left_turn": 0.5043757285703692,
+            "stop": 0.35362092853327737,
+            "reverse": 0.7902595680447351,
+            "right_turn": 0.8485236249257243,
+            "settle": 0.40539554872975253
+          }
+        },
+        "velocity_trusted": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.49000461922765387,
+            0.8622695596855339,
+            0.07011138591980666
+          ],
+          "position_rmse_3d": 0.9942479202192568,
+          "position_p95_3d": 1.8099163406374774,
+          "velocity_rmse_xyz": [
+            0.19042374357532915,
+            0.23746838071616025,
+            0.017627813215751888
+          ],
+          "velocity_rmse_3d": 0.30489862865543904,
+          "mean_sigma_position": [
+            0.1310592775357624,
+            0.13159634134720946,
+            0.046717256857002176
+          ],
+          "position_2sigma_coverage": [
+            0.5855614973262032,
+            0.15641711229946523,
+            0.8609625668449198
+          ],
+          "mean_nees_6d": 65.12397830052484,
+          "median_tether_nis": 1.6289166499555776,
+          "median_velocity_nis": 1.5568460267568849,
+          "covariance_min_eigenvalue": 0.0019411552438699763,
+          "phase_rmse_3d": {
+            "hover": 0.2690359766202436,
+            "forward": 0.8371662218443696,
+            "left_turn": 0.967771830695138,
+            "stop": 0.7736490597628676,
+            "reverse": 1.175306938063483,
+            "right_turn": 1.349816784874346,
+            "settle": 0.9452250632617389
+          }
+        },
+        "baseline": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.33839114164143197,
+            0.5621679824524287,
+            0.06646581147310843
+          ],
+          "position_rmse_3d": 0.6595142980488023,
+          "position_p95_3d": 1.2855653605086343,
+          "velocity_rmse_xyz": [
+            0.1869043038714347,
+            0.2265562536322714,
+            0.021842030712637586
+          ],
+          "velocity_rmse_3d": 0.2945132071252621,
+          "mean_sigma_position": [
+            0.17814004636373001,
+            0.17965031962601755,
+            0.053493945087327646
+          ],
+          "position_2sigma_coverage": [
+            0.7834224598930482,
+            0.4304812834224599,
+            0.9157754010695187
+          ],
+          "mean_nees_6d": 15.521896330150874,
+          "median_tether_nis": 1.2044340507927522,
+          "median_velocity_nis": 0.4670287505793163,
+          "covariance_min_eigenvalue": 0.0024647794391980766,
+          "phase_rmse_3d": {
+            "hover": 0.14673288429072576,
+            "forward": 0.5582427628016093,
+            "left_turn": 0.5468161091698533,
+            "stop": 0.32779156558842626,
+            "reverse": 0.8972678274761884,
+            "right_turn": 1.0241047000003718,
+            "settle": 0.40941415866059105
+          }
+        },
+        "main": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.32810956336709846,
+            0.5850051246884833,
+            0.06635671523746721
+          ],
+          "position_rmse_3d": 0.6740104562555704,
+          "position_p95_3d": 1.302844178630826,
+          "velocity_rmse_xyz": [
+            0.1841001162350971,
+            0.22860946071622867,
+            0.024847427554043778
+          ],
+          "velocity_rmse_3d": 0.29457177899926973,
+          "mean_sigma_position": [
+            0.17951447114101718,
+            0.18054314273780692,
+            0.05331891413296831
+          ],
+          "position_2sigma_coverage": [
+            0.7152406417112299,
+            0.37433155080213903,
+            0.8943850267379679
+          ],
+          "mean_nees_6d": 15.803265885175271,
+          "median_tether_nis": 1.3145322390257101,
+          "median_velocity_nis": 0.44878658862560794,
+          "covariance_min_eigenvalue": 0.0024725320200926163,
+          "phase_rmse_3d": {
+            "hover": 0.13989367280270168,
+            "forward": 0.6030863308098177,
+            "left_turn": 0.6391056695921887,
+            "stop": 0.506866213699226,
+            "reverse": 0.7684774038683456,
+            "right_turn": 0.9990467754086109,
+            "settle": 0.5428292840671359
+          }
+        },
+        "fast": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.3391153750258554,
+            0.5877096365764317,
+            0.06365398468563044
+          ],
+          "position_rmse_3d": 0.6815083889946525,
+          "position_p95_3d": 1.2982348778622266,
+          "velocity_rmse_xyz": [
+            0.19402091095007032,
+            0.24216709768959185,
+            0.022375689060675746
+          ],
+          "velocity_rmse_3d": 0.3111104121533631,
+          "mean_sigma_position": [
+            0.18134070062961627,
+            0.18260614353672408,
+            0.054047767884642134
+          ],
+          "position_2sigma_coverage": [
+            0.7299465240641712,
+            0.3810160427807487,
+            0.8997326203208557
+          ],
+          "mean_nees_6d": 15.607643834007302,
+          "median_tether_nis": 1.309015752103156,
+          "median_velocity_nis": 0.3705565961346395,
+          "covariance_min_eigenvalue": 0.00259884083775741,
+          "phase_rmse_3d": {
+            "hover": 0.11228069321347613,
+            "forward": 0.5580884243437854,
+            "left_turn": 0.6741949407605993,
+            "stop": 0.5781531170634844,
+            "reverse": 0.7638156030784514,
+            "right_turn": 0.9830649245470495,
+            "settle": 0.5961969539324811
+          }
+        },
+        "experiment": {
+          "duration": 79.952,
+          "samples": 798,
+          "raw_position_rmse_3d": 0.8430324387670977,
+          "tracking_rmse_xyz": [
+            0.5439756642989702,
+            0.8393920719896176,
+            0.07373574048545191
+          ],
+          "tracking_rmse_3d": 1.0029583906092354,
+          "measured_velocity_error_std": [
+            0.23461550052988944,
+            0.2734778865854838,
+            0.004386227155152683
+          ],
+          "measured_velocity_error_mean": [
+            0.0180750418716304,
+            0.08380505918771709,
+            4.817186822905009e-05
+          ],
+          "raw_sensor_error_std": [
+            0.15007306556538733,
+            0.07855554889130624,
+            0.08190110073295746
+          ],
+          "alignment": "linear truth interpolation to ROS receipt times; estimate acquisition stamps unavailable"
+        },
+        "slow": {
+          "samples": 0,
+          "valid_fraction": 0.0,
+          "reason": "No valid EKF output in metric window after takeoff NIS/bearing rejection; recorded diagnostic output remained stale."
+        }
+      },
+      "candidate_parameters": {
+        "baseline": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.3,
+            0.3,
+            0.2
+          ]
+        ],
+        "slow": [
+          [
+            0.1,
+            0.1,
+            0.1
+          ],
+          [
+            0.3,
+            0.3,
+            0.2
+          ]
+        ],
+        "medium": [
+          [
+            0.25,
+            0.25,
+            0.15
+          ],
+          [
+            0.3,
+            0.3,
+            0.2
+          ]
+        ],
+        "fast": [
+          [
+            1.0,
+            1.0,
+            0.5
+          ],
+          [
+            0.3,
+            0.3,
+            0.2
+          ]
+        ],
+        "velocity_trusted": [
+          [
+            0.25,
+            0.25,
+            0.15
+          ],
+          [
+            0.15,
+            0.15,
+            0.15
+          ]
+        ]
+      },
+      "main_relative_ekf": {
+        "acceleration_spectral_density": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "tether_std": [
+          0.15,
+          0.08,
+          0.08
+        ],
+        "velocity_std": [
+          0.3,
+          0.3,
+          0.2
+        ],
+        "initial_position_floor": 0.25,
+        "initial_velocity_std": 1.0,
+        "minimum_range": 0.1,
+        "bearing_noise_floor": 0.02,
+        "pole_cos_threshold": 0.2,
+        "max_bearing_innovation": 1.0471975511965976,
+        "nis_gate": 11.345,
+        "max_input_skew": 0.05,
+        "max_measurement_age": 0.5
+      }
+    },
+    "balanced": {
+      "stream_rate_hz": 20,
+      "stock_mavros_plugins": false,
+      "duration_sim_seconds": 80.0,
+      "metrics": {
+        "main": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.14727843461752613,
+            0.142480721092869,
+            0.04543310924878321
+          ],
+          "position_rmse_3d": 0.20989487988644395,
+          "position_p95_3d": 0.3928310600003566,
+          "velocity_rmse_xyz": [
+            0.11450235633951251,
+            0.11897595757140493,
+            0.0247404396791462
+          ],
+          "velocity_rmse_3d": 0.16696753409825205,
+          "mean_sigma_position": [
+            0.25462394140161254,
+            0.25435821776380013,
+            0.05284732291280088
+          ],
+          "position_2sigma_coverage": [
+            1.0,
+            1.0,
+            0.9852941176470589
+          ],
+          "mean_nees_6d": 1.67007788503923,
+          "median_tether_nis": 0.8828994296449455,
+          "median_velocity_nis": 0.14506809308354335,
+          "covariance_min_eigenvalue": 0.0024472574097065274,
+          "phase_rmse_3d": {
+            "hover": 0.1925324621154112,
+            "forward": 0.24122223173583332,
+            "left_turn": 0.23613582884730103,
+            "stop": 0.1299231853563969,
+            "reverse": 0.185715432858445,
+            "right_turn": 0.2675462004157548,
+            "settle": 0.15055947156350286
+          }
+        },
+        "responsive": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.16146750405765128,
+            0.1451849539262173,
+            0.045789988933081574
+          ],
+          "position_rmse_3d": 0.2219169862801341,
+          "position_p95_3d": 0.4167812151410771,
+          "velocity_rmse_xyz": [
+            0.1271491139982032,
+            0.1273986352876036,
+            0.021373934546328455
+          ],
+          "velocity_rmse_3d": 0.18125715031871878,
+          "mean_sigma_position": [
+            0.2562090866921998,
+            0.2559288653790702,
+            0.05374213552706035
+          ],
+          "position_2sigma_coverage": [
+            1.0,
+            1.0,
+            0.9866310160427807
+          ],
+          "mean_nees_6d": 1.6745937349954507,
+          "median_tether_nis": 0.8939723125867198,
+          "median_velocity_nis": 0.1303080597413906,
+          "covariance_min_eigenvalue": 0.002608254726709614,
+          "phase_rmse_3d": {
+            "hover": 0.2049408316227551,
+            "forward": 0.24196187018084414,
+            "left_turn": 0.25984189940738434,
+            "stop": 0.1364587674593598,
+            "reverse": 0.21216566302231993,
+            "right_turn": 0.2806407493515191,
+            "settle": 0.1458531214079989
+          }
+        },
+        "baseline": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.23087172568876085,
+            0.18885274297028415,
+            0.04540400111232734
+          ],
+          "position_rmse_3d": 0.3017095218366747,
+          "position_p95_3d": 0.5141196940967463,
+          "velocity_rmse_xyz": [
+            0.14014500208408032,
+            0.13710729014666406,
+            0.024182835847947844
+          ],
+          "velocity_rmse_3d": 0.19754452705695796,
+          "mean_sigma_position": [
+            0.1843932511835663,
+            0.1840225939663364,
+            0.053005110154156446
+          ],
+          "position_2sigma_coverage": [
+            0.8529411764705882,
+            0.9371657754010695,
+            0.9866310160427807
+          ],
+          "mean_nees_6d": 4.066647586982596,
+          "median_tether_nis": 0.93964852155798,
+          "median_velocity_nis": 0.3963190816399057,
+          "covariance_min_eigenvalue": 0.0024570023775994307,
+          "phase_rmse_3d": {
+            "hover": 0.27808447880505066,
+            "forward": 0.30058956341879983,
+            "left_turn": 0.37435043343992536,
+            "stop": 0.1996035478686494,
+            "reverse": 0.34382891445860514,
+            "right_turn": 0.35043388914719864,
+            "settle": 0.1617010958599314
+          }
+        },
+        "moderate": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.12934101850029553,
+            0.1344505488418229,
+            0.038050849267623206
+          ],
+          "position_rmse_3d": 0.1904046120254144,
+          "position_p95_3d": 0.3164345746247433,
+          "velocity_rmse_xyz": [
+            0.09849219795556641,
+            0.1112563178554365,
+            0.019977429206791332
+          ],
+          "velocity_rmse_3d": 0.14992591169834776,
+          "mean_sigma_position": [
+            0.23216305741828755,
+            0.23202466960161197,
+            0.05297279122216293
+          ],
+          "position_2sigma_coverage": [
+            1.0,
+            1.0,
+            0.9959893048128342
+          ],
+          "mean_nees_6d": 1.5166281998309177,
+          "median_tether_nis": 0.9728297335498941,
+          "median_velocity_nis": 0.2160008208526788,
+          "covariance_min_eigenvalue": 0.0024591315474043196,
+          "phase_rmse_3d": {
+            "hover": 0.15734136758069128,
+            "forward": 0.20170068896125684,
+            "left_turn": 0.19392139914948842,
+            "stop": 0.198700041886807,
+            "reverse": 0.23783097097057346,
+            "right_turn": 0.18666128900826573,
+            "settle": 0.12719335548028635
+          }
+        },
+        "conservative": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.12565427111147523,
+            0.1387882136661118,
+            0.038391171209873926
+          ],
+          "position_rmse_3d": 0.19111526921743394,
+          "position_p95_3d": 0.34928569130197407,
+          "velocity_rmse_xyz": [
+            0.09827868914812234,
+            0.10985830503631393,
+            0.01936020949388857
+          ],
+          "velocity_rmse_3d": 0.14866864376112504,
+          "mean_sigma_position": [
+            0.28920238135788495,
+            0.2889959780040095,
+            0.05332907744454909
+          ],
+          "position_2sigma_coverage": [
+            1.0,
+            1.0,
+            0.9959893048128342
+          ],
+          "mean_nees_6d": 1.1533238045445897,
+          "median_tether_nis": 0.9609951018056925,
+          "median_velocity_nis": 0.09853933407219331,
+          "covariance_min_eigenvalue": 0.0024921805078492055,
+          "phase_rmse_3d": {
+            "hover": 0.1530097487240957,
+            "forward": 0.25055616063409253,
+            "left_turn": 0.20860680737730306,
+            "stop": 0.20308897725925218,
+            "reverse": 0.19804385537106617,
+            "right_turn": 0.1611548057702462,
+            "settle": 0.1261642012011811
+          }
+        },
+        "balanced": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.16529951266767257,
+            0.15125892481214256,
+            0.04515137449059955
+          ],
+          "position_rmse_3d": 0.22856473446681536,
+          "position_p95_3d": 0.41703585921165665,
+          "velocity_rmse_xyz": [
+            0.1235748567548582,
+            0.12175230092228251,
+            0.020889327889065678
+          ],
+          "velocity_rmse_3d": 0.17473045533481174,
+          "mean_sigma_position": [
+            0.2552856427171793,
+            0.25508141334493956,
+            0.053194599869450195
+          ],
+          "position_2sigma_coverage": [
+            0.9986631016042781,
+            1.0,
+            0.9879679144385026
+          ],
+          "mean_nees_6d": 1.7799057554790485,
+          "median_tether_nis": 0.9002348223976468,
+          "median_velocity_nis": 0.15514845494897989,
+          "covariance_min_eigenvalue": 0.002476011886005815,
+          "phase_rmse_3d": {
+            "hover": 0.1874292096906199,
+            "forward": 0.24503042671092906,
+            "left_turn": 0.26965518502244734,
+            "stop": 0.15097933260839866,
+            "reverse": 0.24217272037082976,
+            "right_turn": 0.27933514159033085,
+            "settle": 0.14706685050992593
+          }
+        },
+        "experiment": {
+          "duration": 79.95400000000001,
+          "samples": 798,
+          "raw_position_rmse_3d": 0.8096997973864857,
+          "tracking_rmse_xyz": [
+            0.19931986253157027,
+            0.18983347495179584,
+            0.07342290158698622
+          ],
+          "tracking_rmse_3d": 0.284879059057226,
+          "measured_velocity_error_std": [
+            0.2100143956219543,
+            0.21219404519548443,
+            0.0038615335811395205
+          ],
+          "measured_velocity_error_mean": [
+            0.019225189341306022,
+            -0.02772517627450571,
+            8.458692216727408e-05
+          ],
+          "raw_sensor_error_std": [
+            0.14501594443578078,
+            0.07564647849999522,
+            0.07915326945682119
+          ],
+          "alignment": "linear truth interpolation to ROS receipt times; estimate acquisition stamps unavailable"
+        }
+      },
+      "candidate_parameters": {
+        "baseline": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.3,
+            0.3,
+            0.2
+          ]
+        ],
+        "balanced": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.6,
+            0.6,
+            0.2
+          ]
+        ],
+        "moderate": [
+          [
+            0.25,
+            0.25,
+            0.25
+          ],
+          [
+            0.5,
+            0.5,
+            0.2
+          ]
+        ],
+        "conservative": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.8,
+            0.8,
+            0.2
+          ]
+        ],
+        "responsive": [
+          [
+            1.0,
+            1.0,
+            0.5
+          ],
+          [
+            0.6,
+            0.6,
+            0.2
+          ]
+        ]
+      },
+      "main_relative_ekf": {
+        "acceleration_spectral_density": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "tether_std": [
+          0.15,
+          0.08,
+          0.08
+        ],
+        "velocity_std": [
+          0.6,
+          0.6,
+          0.2
+        ],
+        "initial_position_floor": 0.25,
+        "initial_velocity_std": 1.0,
+        "minimum_range": 0.1,
+        "bearing_noise_floor": 0.02,
+        "pole_cos_threshold": 0.2,
+        "max_bearing_innovation": 1.0471975511965976,
+        "nis_gate": 11.345,
+        "max_input_skew": 0.05,
+        "max_measurement_age": 0.5
+      }
+    },
+    "validation": {
+      "stream_rate_hz": 20,
+      "stock_mavros_plugins": false,
+      "duration_sim_seconds": 80.0,
+      "metrics": {
+        "baseline": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.7105608532371046,
+            0.5268838107614776,
+            0.07717407640475228
+          ],
+          "position_rmse_3d": 0.8879522026913979,
+          "position_p95_3d": 1.672474112603952,
+          "velocity_rmse_xyz": [
+            0.29171327847940576,
+            0.21851725634561725,
+            0.027577154748908466
+          ],
+          "velocity_rmse_3d": 0.3655228140979229,
+          "mean_sigma_position": [
+            0.1802541879708867,
+            0.17977897449850283,
+            0.05314059667360135
+          ],
+          "position_2sigma_coverage": [
+            0.5454545454545454,
+            0.589572192513369,
+            0.8262032085561497
+          ],
+          "mean_nees_6d": 27.533386540857776,
+          "median_tether_nis": 1.4493508803085149,
+          "median_velocity_nis": 0.5236592608697042,
+          "covariance_min_eigenvalue": 0.002457069442462982,
+          "phase_rmse_3d": {
+            "hover": 0.14802436922292003,
+            "forward": 0.5849066420858283,
+            "left_turn": 0.9860136233024476,
+            "stop": 0.44180914831795753,
+            "reverse": 1.3348998742371605,
+            "right_turn": 1.1501144009179098,
+            "settle": 0.6030838159861174
+          }
+        },
+        "conservative": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.31298140535162083,
+            0.23604366453528244,
+            0.05408402749490513
+          ],
+          "position_rmse_3d": 0.39572598309081275,
+          "position_p95_3d": 0.7279418962164563,
+          "velocity_rmse_xyz": [
+            0.3026873017391103,
+            0.24083325496555544,
+            0.025472880304134696
+          ],
+          "velocity_rmse_3d": 0.38764562033176164,
+          "mean_sigma_position": [
+            0.27593379998317485,
+            0.27408452134704836,
+            0.05488190576662067
+          ],
+          "position_2sigma_coverage": [
+            0.8783422459893048,
+            0.9545454545454546,
+            0.946524064171123
+          ],
+          "mean_nees_6d": 3.6584740504768667,
+          "median_tether_nis": 1.0185915972256585,
+          "median_velocity_nis": 0.17733773104572848,
+          "covariance_min_eigenvalue": 0.0024733535690789365,
+          "phase_rmse_3d": {
+            "hover": 0.17047160103734785,
+            "forward": 0.316438075308879,
+            "left_turn": 0.4139370631638373,
+            "stop": 0.2720122335196612,
+            "reverse": 0.5517317565295095,
+            "right_turn": 0.5612014963624529,
+            "settle": 0.14589485964468474
+          }
+        },
+        "moderate": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.4208738221181202,
+            0.3418158590349624,
+            0.058906210041414005
+          ],
+          "position_rmse_3d": 0.5453831655025368,
+          "position_p95_3d": 0.8796223178724039,
+          "velocity_rmse_xyz": [
+            0.302383297557824,
+            0.2437190408539874,
+            0.02744152641001758
+          ],
+          "velocity_rmse_3d": 0.38934260862181913,
+          "mean_sigma_position": [
+            0.2257927829135125,
+            0.22419924861287296,
+            0.054103374343749386
+          ],
+          "position_2sigma_coverage": [
+            0.6711229946524064,
+            0.75,
+            0.9558823529411765
+          ],
+          "mean_nees_6d": 8.172962177899917,
+          "median_tether_nis": 1.2413297006422872,
+          "median_velocity_nis": 0.3254664865385023,
+          "covariance_min_eigenvalue": 0.0024837055312595152,
+          "phase_rmse_3d": {
+            "hover": 0.1632081306165577,
+            "forward": 0.4838730966458805,
+            "left_turn": 0.5863889810033076,
+            "stop": 0.3361734139976791,
+            "reverse": 0.68821062808825,
+            "right_turn": 0.7686229567737668,
+            "settle": 0.3543958513209515
+          }
+        },
+        "responsive": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.40025756474086294,
+            0.2923476686949559,
+            0.054699562252118736
+          ],
+          "position_rmse_3d": 0.4986635334915069,
+          "position_p95_3d": 0.8652590301638826,
+          "velocity_rmse_xyz": [
+            0.2888541415378906,
+            0.22387910024375618,
+            0.027143368202272516
+          ],
+          "velocity_rmse_3d": 0.3664632710748919,
+          "mean_sigma_position": [
+            0.24657707136665225,
+            0.24496799085334844,
+            0.05461831326584765
+          ],
+          "position_2sigma_coverage": [
+            0.7098930481283422,
+            0.8877005347593583,
+            0.9558823529411765
+          ],
+          "mean_nees_6d": 5.251969066105601,
+          "median_tether_nis": 1.2015100717843872,
+          "median_velocity_nis": 0.18204554628030825,
+          "covariance_min_eigenvalue": 0.0026032026253306794,
+          "phase_rmse_3d": {
+            "hover": 0.09339835589369203,
+            "forward": 0.38712664918739476,
+            "left_turn": 0.5262143130908844,
+            "stop": 0.29859763083030283,
+            "reverse": 0.6666365445038118,
+            "right_turn": 0.697982719872327,
+            "settle": 0.3615087787872854
+          }
+        },
+        "main": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.47004182675483974,
+            0.3366606294319292,
+            0.060619929945855924
+          ],
+          "position_rmse_3d": 0.5813385194662146,
+          "position_p95_3d": 1.0104701046422246,
+          "velocity_rmse_xyz": [
+            0.30508304802725755,
+            0.23345147810002387,
+            0.02784128201496008
+          ],
+          "velocity_rmse_3d": 0.3851628172668337,
+          "mean_sigma_position": [
+            0.22650114230665389,
+            0.22503088065356117,
+            0.05387752714193665
+          ],
+          "position_2sigma_coverage": [
+            0.6684491978609626,
+            0.8128342245989305,
+            0.9251336898395722
+          ],
+          "mean_nees_6d": 8.835978234413586,
+          "median_tether_nis": 1.2822101085162148,
+          "median_velocity_nis": 0.33466145666748537,
+          "covariance_min_eigenvalue": 0.0024902125316011905,
+          "phase_rmse_3d": {
+            "hover": 0.1294131098896356,
+            "forward": 0.4282084836866316,
+            "left_turn": 0.5135570634944954,
+            "stop": 0.284350722872698,
+            "reverse": 0.8514364494101324,
+            "right_turn": 0.8756577111948133,
+            "settle": 0.32834715589626995
+          }
+        },
+        "balanced": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.400910457216084,
+            0.28454555306999496,
+            0.05394677099202213
+          ],
+          "position_rmse_3d": 0.4945762030037276,
+          "position_p95_3d": 0.8892108938363645,
+          "velocity_rmse_xyz": [
+            0.29434294013841256,
+            0.22297987451699292,
+            0.02795698761624778
+          ],
+          "velocity_rmse_3d": 0.3703233506079708,
+          "mean_sigma_position": [
+            0.24570175269625977,
+            0.24374087306994824,
+            0.05432423257166407
+          ],
+          "position_2sigma_coverage": [
+            0.7366310160427807,
+            0.8743315508021391,
+            0.9679144385026738
+          ],
+          "mean_nees_6d": 5.480249367632454,
+          "median_tether_nis": 1.2047830942340514,
+          "median_velocity_nis": 0.22842053384433234,
+          "covariance_min_eigenvalue": 0.002491068409331059,
+          "phase_rmse_3d": {
+            "hover": 0.12112145070362179,
+            "forward": 0.39216479150022593,
+            "left_turn": 0.4353345027681836,
+            "stop": 0.2601804105684499,
+            "reverse": 0.7175383820505269,
+            "right_turn": 0.7452599431593768,
+            "settle": 0.2455590489700482
+          }
+        },
+        "experiment": {
+          "duration": 79.95400000000001,
+          "samples": 798,
+          "raw_position_rmse_3d": 0.8281763829193435,
+          "tracking_rmse_xyz": [
+            0.8484723434951554,
+            0.5922749337932214,
+            0.07444307286308229
+          ],
+          "tracking_rmse_3d": 1.0374182791782798,
+          "measured_velocity_error_std": [
+            0.3434117846965659,
+            0.23910909552397147,
+            0.0066694799306495625
+          ],
+          "measured_velocity_error_mean": [
+            0.009244601381025353,
+            -0.10702011111346388,
+            4.7843392049594065e-05
+          ],
+          "raw_sensor_error_std": [
+            0.15272516766165653,
+            0.07981001538591528,
+            0.08036736848006816
+          ],
+          "alignment": "linear truth interpolation to ROS receipt times; estimate acquisition stamps unavailable"
+        }
+      },
+      "candidate_parameters": {
+        "baseline": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.3,
+            0.3,
+            0.2
+          ]
+        ],
+        "balanced": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.6,
+            0.6,
+            0.2
+          ]
+        ],
+        "moderate": [
+          [
+            0.25,
+            0.25,
+            0.25
+          ],
+          [
+            0.5,
+            0.5,
+            0.2
+          ]
+        ],
+        "conservative": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.8,
+            0.8,
+            0.2
+          ]
+        ],
+        "responsive": [
+          [
+            1.0,
+            1.0,
+            0.5
+          ],
+          [
+            0.6,
+            0.6,
+            0.2
+          ]
+        ]
+      },
+      "main_relative_ekf": {
+        "acceleration_spectral_density": [
+          0.25,
+          0.25,
+          0.25
+        ],
+        "tether_std": [
+          0.15,
+          0.08,
+          0.08
+        ],
+        "velocity_std": [
+          0.5,
+          0.5,
+          0.2
+        ],
+        "initial_position_floor": 0.25,
+        "initial_velocity_std": 1.0,
+        "minimum_range": 0.1,
+        "bearing_noise_floor": 0.02,
+        "pole_cos_threshold": 0.2,
+        "max_bearing_innovation": 1.0471975511965976,
+        "nis_gate": 11.345,
+        "max_input_skew": 0.05,
+        "max_measurement_age": 0.5
+      }
+    },
+    "final": {
+      "stream_rate_hz": 20,
+      "stock_mavros_plugins": false,
+      "duration_sim_seconds": 80.0,
+      "metrics": {
+        "balanced": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.1653930581502307,
+            0.1396778837772937,
+            0.03947929706867526
+          ],
+          "position_rmse_3d": 0.22005315221060903,
+          "position_p95_3d": 0.4318606462788989,
+          "velocity_rmse_xyz": [
+            0.12157972937217341,
+            0.11370827800551674,
+            0.02041568737761589
+          ],
+          "velocity_rmse_3d": 0.16771405239958684,
+          "mean_sigma_position": [
+            0.2543782360383588,
+            0.2542136366276387,
+            0.053154008829963545
+          ],
+          "position_2sigma_coverage": [
+            0.9959893048128342,
+            1.0,
+            0.9933155080213903
+          ],
+          "mean_nees_6d": 1.5025055619404852,
+          "median_tether_nis": 0.9992407042015492,
+          "median_velocity_nis": 0.15026298406513203,
+          "covariance_min_eigenvalue": 0.002457427291731341,
+          "phase_rmse_3d": {
+            "hover": 0.17619301191193523,
+            "forward": 0.15496127422785838,
+            "left_turn": 0.11075987359466107,
+            "stop": 0.17407121300918862,
+            "reverse": 0.3113829335535552,
+            "right_turn": 0.32774965832800956,
+            "settle": 0.15222365682203437
+          }
+        },
+        "main": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.13335608736084584,
+            0.11594215295176485,
+            0.03870685731384708
+          ],
+          "position_rmse_3d": 0.18089955685517445,
+          "position_p95_3d": 0.322217102172829,
+          "velocity_rmse_xyz": [
+            0.10980315230636889,
+            0.1073823009296545,
+            0.022423528326632663
+          ],
+          "velocity_rmse_3d": 0.15521116400561463,
+          "mean_sigma_position": [
+            0.2901515680430764,
+            0.28984677496130273,
+            0.05323808410306281
+          ],
+          "position_2sigma_coverage": [
+            1.0,
+            1.0,
+            0.9959893048128342
+          ],
+          "mean_nees_6d": 1.0926998205979639,
+          "median_tether_nis": 0.9294516492904004,
+          "median_velocity_nis": 0.0930382855933515,
+          "covariance_min_eigenvalue": 0.0024534161273997205,
+          "phase_rmse_3d": {
+            "hover": 0.1595477792359845,
+            "forward": 0.1701330450072303,
+            "left_turn": 0.20692833091678667,
+            "stop": 0.16309271563152822,
+            "reverse": 0.21035816492777515,
+            "right_turn": 0.16509122074195923,
+            "settle": 0.16949799792863546
+          }
+        },
+        "conservative": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.1484117382656994,
+            0.15427241704343006,
+            0.04469156339175217
+          ],
+          "position_rmse_3d": 0.21868552433544264,
+          "position_p95_3d": 0.4263918843214635,
+          "velocity_rmse_xyz": [
+            0.11247177006071775,
+            0.10929200322134544,
+            0.021138373331947458
+          ],
+          "velocity_rmse_3d": 0.15824497418827022,
+          "mean_sigma_position": [
+            0.2898619839014278,
+            0.2894705968758733,
+            0.05317085676873806
+          ],
+          "position_2sigma_coverage": [
+            1.0,
+            1.0,
+            0.9946524064171123
+          ],
+          "mean_nees_6d": 1.4793183681142743,
+          "median_tether_nis": 0.9534994599422124,
+          "median_velocity_nis": 0.1006333297489142,
+          "covariance_min_eigenvalue": 0.002462394153640703,
+          "phase_rmse_3d": {
+            "hover": 0.17486167506564476,
+            "forward": 0.15782550308498813,
+            "left_turn": 0.21039815387030952,
+            "stop": 0.14413538867190687,
+            "reverse": 0.26755670448728325,
+            "right_turn": 0.3358166447994439,
+            "settle": 0.11598863008234701
+          }
+        },
+        "moderate": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.15000208148413624,
+            0.17627934556439284,
+            0.04068790258089446
+          ],
+          "position_rmse_3d": 0.235011781701719,
+          "position_p95_3d": 0.5025864193555443,
+          "velocity_rmse_xyz": [
+            0.11859083413513591,
+            0.1166093252627033,
+            0.02009318597044858
+          ],
+          "velocity_rmse_3d": 0.16752688381729441,
+          "mean_sigma_position": [
+            0.23248914790807054,
+            0.23219936722336185,
+            0.053167582268414205
+          ],
+          "position_2sigma_coverage": [
+            1.0,
+            0.9558823529411765,
+            0.9919786096256684
+          ],
+          "mean_nees_6d": 1.9380634821958358,
+          "median_tether_nis": 1.0451676421867817,
+          "median_velocity_nis": 0.2240061013323043,
+          "covariance_min_eigenvalue": 0.002466812679971164,
+          "phase_rmse_3d": {
+            "hover": 0.11684669707047961,
+            "forward": 0.15320543722230215,
+            "left_turn": 0.18950024956847242,
+            "stop": 0.16911510591362178,
+            "reverse": 0.2642655596530683,
+            "right_turn": 0.39196211698426586,
+            "settle": 0.18676566717880239
+          }
+        },
+        "baseline": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.25441191913563516,
+            0.24576412201409562,
+            0.036238160298602246
+          ],
+          "position_rmse_3d": 0.35558210378119914,
+          "position_p95_3d": 0.7077737334079873,
+          "velocity_rmse_xyz": [
+            0.14643875795054115,
+            0.1383459857767561,
+            0.01936204587417356
+          ],
+          "velocity_rmse_3d": 0.20238283136440496,
+          "mean_sigma_position": [
+            0.18246889582404158,
+            0.1824241735653174,
+            0.053118388932122396
+          ],
+          "position_2sigma_coverage": [
+            0.8275401069518716,
+            0.8810160427807486,
+            0.9973262032085561
+          ],
+          "mean_nees_6d": 4.87538113370689,
+          "median_tether_nis": 1.1056447073743827,
+          "median_velocity_nis": 0.4096376235445566,
+          "covariance_min_eigenvalue": 0.002435622756596763,
+          "phase_rmse_3d": {
+            "hover": 0.10267924872449372,
+            "forward": 0.17143638675220638,
+            "left_turn": 0.2596129729721565,
+            "stop": 0.16280551393903017,
+            "reverse": 0.46458948799607047,
+            "right_turn": 0.5700890696552245,
+            "settle": 0.3570517148405387
+          }
+        },
+        "responsive": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.18908485611018816,
+            0.17826121060276023,
+            0.03564616057238641
+          ],
+          "position_rmse_3d": 0.262299048376704,
+          "position_p95_3d": 0.4837001052144,
+          "velocity_rmse_xyz": [
+            0.13293844914889605,
+            0.12610170685957842,
+            0.01733564523450026
+          ],
+          "velocity_rmse_3d": 0.1840510698983006,
+          "mean_sigma_position": [
+            0.2545207330038327,
+            0.25441232778960615,
+            0.05388514940389618
+          ],
+          "position_2sigma_coverage": [
+            0.9732620320855615,
+            1.0,
+            0.9973262032085561
+          ],
+          "mean_nees_6d": 1.6565043770607764,
+          "median_tether_nis": 1.0483128956623686,
+          "median_velocity_nis": 0.12526232481105076,
+          "covariance_min_eigenvalue": 0.0025886168155688947,
+          "phase_rmse_3d": {
+            "hover": 0.09348039676053958,
+            "forward": 0.1944490464848803,
+            "left_turn": 0.24891942044871565,
+            "stop": 0.1764914927847211,
+            "reverse": 0.3180422066591069,
+            "right_turn": 0.405542727432888,
+            "settle": 0.19605856064961466
+          }
+        },
+        "experiment": {
+          "duration": 79.955,
+          "samples": 798,
+          "raw_position_rmse_3d": 0.8106027938827258,
+          "tracking_rmse_xyz": [
+            0.21611765666688978,
+            0.19196379014391504,
+            0.06940507134319839
+          ],
+          "tracking_rmse_3d": 0.2972776516621443,
+          "measured_velocity_error_std": [
+            0.2119903140243757,
+            0.20764409558354124,
+            0.004189347999386218
+          ],
+          "measured_velocity_error_mean": [
+            -0.002763507684935518,
+            -0.015690463546422898,
+            1.9052589502397316e-05
+          ],
+          "raw_sensor_error_std": [
+            0.14544796599677476,
+            0.07594578038869772,
+            0.07925803669549729
+          ],
+          "alignment": "linear truth interpolation to ROS receipt times; estimate acquisition stamps unavailable"
+        }
+      },
+      "candidate_parameters": {
+        "baseline": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.3,
+            0.3,
+            0.2
+          ]
+        ],
+        "balanced": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.6,
+            0.6,
+            0.2
+          ]
+        ],
+        "moderate": [
+          [
+            0.25,
+            0.25,
+            0.25
+          ],
+          [
+            0.5,
+            0.5,
+            0.2
+          ]
+        ],
+        "conservative": [
+          [
+            0.5,
+            0.5,
+            0.25
+          ],
+          [
+            0.8,
+            0.8,
+            0.2
+          ]
+        ],
+        "responsive": [
+          [
+            1.0,
+            1.0,
+            0.5
+          ],
+          [
+            0.6,
+            0.6,
+            0.2
+          ]
+        ]
+      },
+      "main_relative_ekf": {
+        "acceleration_spectral_density": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "tether_std": [
+          0.15,
+          0.08,
+          0.08
+        ],
+        "velocity_std": [
+          0.8,
+          0.8,
+          0.2
+        ],
+        "initial_position_floor": 0.25,
+        "initial_velocity_std": 1.0,
+        "minimum_range": 0.1,
+        "bearing_noise_floor": 0.02,
+        "pole_cos_threshold": 0.2,
+        "max_bearing_innovation": 1.0471975511965976,
+        "nis_gate": 11.345,
+        "max_input_skew": 0.05,
+        "max_measurement_age": 0.5
+      }
+    },
+    "final_10hz": {
+      "stream_rate_hz": 10,
+      "stock_mavros_plugins": true,
+      "duration_sim_seconds": 80.0,
+      "metrics": {
+        "main": {
+          "samples": 748,
+          "valid_fraction": 1.0,
+          "position_rmse_xyz": [
+            0.27511592997116907,
+            0.21702063295863808,
+            0.05239746185515975
+          ],
+          "position_rmse_3d": 0.3543052695946421,
+          "position_p95_3d": 0.6114217288758302,
+          "velocity_rmse_xyz": [
+            0.48594657870264296,
+            0.34658659360638167,
+            0.08162216579286642
+          ],
+          "velocity_rmse_3d": 0.6024354921227644,
+          "mean_sigma_position": [
+            0.31176260978159925,
+            0.3098442921394323,
+            0.06254521947963121
+          ],
+          "position_2sigma_coverage": [
+            0.9705882352941176,
+            0.9919786096256684,
+            0.9919786096256684
+          ],
+          "mean_nees_6d": 3.014663764520886,
+          "median_tether_nis": 1.1288918836682482,
+          "median_velocity_nis": 0.18292121029317682,
+          "covariance_min_eigenvalue": 0.002508722454042058,
+          "phase_rmse_3d": {
+            "hover": 0.1519822723210388,
+            "forward": 0.3298845116313149,
+            "left_turn": 0.25064863418624456,
+            "stop": 0.21279620792036463,
+            "reverse": 0.40614838006595794,
+            "right_turn": 0.4014893120175183,
+            "settle": 0.4923957325060001
+          }
+        },
+        "experiment": {
+          "duration": 79.953,
+          "samples": 798,
+          "raw_position_rmse_3d": 0.830224097314313,
+          "tracking_rmse_xyz": [
+            0.6275948912491224,
+            0.4570904855743776,
+            0.07881858998452933
+          ],
+          "tracking_rmse_3d": 0.7803969692738226,
+          "measured_velocity_error_std": [
+            0.3123497943294167,
+            0.246010588864408,
+            0.014558883175337543
+          ],
+          "measured_velocity_error_mean": [
+            0.022626790430697607,
+            -0.1059512795187996,
+            -2.0342533052657755e-05
+          ],
+          "raw_sensor_error_std": [
+            0.15269553447335613,
+            0.07825899319982633,
+            0.08080711467836516
+          ],
+          "alignment": "linear truth interpolation to ROS receipt times; estimate acquisition stamps unavailable"
+        }
+      },
+      "candidate_parameters": {},
+      "main_relative_ekf": {
+        "acceleration_spectral_density": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "tether_std": [
+          0.15,
+          0.08,
+          0.08
+        ],
+        "velocity_std": [
+          0.8,
+          0.8,
+          0.2
+        ],
+        "initial_position_floor": 0.25,
+        "initial_velocity_std": 1.0,
+        "minimum_range": 0.1,
+        "bearing_noise_floor": 0.02,
+        "pole_cos_threshold": 0.2,
+        "max_bearing_innovation": 1.0471975511965976,
+        "nis_gate": 11.345,
+        "max_input_skew": 0.05,
+        "max_measurement_age": 0.5
+      }
+    }
+  },
+  "limitations": [
+    "Metrics use truth interpolation to ROS receipt times because estimator Vector3 outputs lack acquisition stamps.",
+    "Shadow candidates share the same ROS sensor stream but have independent receipt and timer scheduling.",
+    "Default-10-Hz velocity fusion sometimes misses the 50-ms skew gate; the 120-ms candidate was interrupted before a complete recording and is not selected.",
+    "Position RMS estimation error is distinct from physical tracking error to the requested target.",
+    "No algorithm, PID gains, model forces or safety guards were changed during tuning.",
+    "No claim of globally calibrated covariance, zero overshoot or robustness to all speeds/cable geometries."
+  ]
+}

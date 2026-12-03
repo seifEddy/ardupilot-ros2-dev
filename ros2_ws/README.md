@@ -193,6 +193,91 @@ colcon test-result --verbose
 
 Historical headless Gazebo/SITL results elsewhere in this guide used intelligent EMA feedback. They do not validate EKF-based closed-loop control. Revalidate controller gains and tracking with RAW/EKF before relying on comparable flight performance.
 
+### Headless EKF noise tuning (3 December 2026)
+
+The selected starting configuration is:
+
+```yaml
+relative_ekf:
+  acceleration_spectral_density: [0.5, 0.5, 0.25] # m²/s³
+  tether_std: [0.15, 0.08, 0.08]                  # m, rad, rad
+  velocity_std: [0.8, 0.8, 0.2]                  # m/s
+  max_input_skew: 0.05                          # s
+  max_measurement_age: 0.5                      # s
+```
+
+Five completed headless Gazebo/ArduCopter/MAVROS runs each recorded an **80-second** flight window (400 seconds total). Metrics exclude the first five seconds of each window, leaving 75 seconds per case. The target was `(0,0,10)` m relative to the fairlead. The repeatable sequence was 12 s hover, 12 s forward at 0.6 m/s, 12 s forward with +0.15 rad/s turning, 8 s stopped, 12 s reverse at -0.6 m/s, 12 s forward with -0.15 rad/s turning, and 12 s settling. Camera rendering was disabled only in temporary test overlays; physical models, forces, controller algorithms and PID gains were unchanged. Each run used an isolated Gazebo partition, ROS domain, SITL directory and ports.
+
+First, a stationary 500-sample sensor check measured standard deviations of **0.1495 m**, **0.0797 rad**, and **0.0782 rad** for requested values 0.15/0.08/0.08. Other measurement noise still uses the legacy `std_noise`; it was not silently changed. The moving station used the normal noisy `/car/state`, not clean car truth. The EKF measurement settings were matched to the injected raw noise before process/velocity tuning.
+
+Non-actuating copies of the existing supervisor compared candidate settings on a shared sensor stream with independent ROS receipt/timer scheduling. A low-process-noise candidate `[0.1,0.1,0.1]` lost tracking during takeoff, and `[0.15,0.15,0.15]` velocity standard deviations were too confident. Increasing horizontal velocity uncertainty reduced the influence of noisy, correlated and sometimes biased car/MAVROS-derived relative velocity. This is effective modelling uncertainty, not a claim that the underlying velocity sensor white noise is exactly 0.8 m/s.
+
+A lower-process-noise candidate looked good as an observer (0.190 m position RMS), but its independent controlling run reached 0.581 m. The selected `[0.5,0.5,0.25]` process density with `[0.8,0.8,0.2]` velocity standard deviations was more robust. In its 20-Hz telemetry run it achieved **0.181 m** 3D position-estimation RMS and 100% EKF availability; a baseline observer on the same stream had **0.356 m** RMS. Baseline observer scheduling is not perfectly sample-identical, and separate controlling runs follow different noisy trajectories, so these numbers are not a controlled statistical significance claim.
+
+The final compatibility run used the **stock MAVROS APM plugin list and default 10-Hz telemetry request**, with the selected candidate driving the actual controller for 80 seconds. It had:
+
+- 100% EKF availability over the 75-second metric window.
+- 3D position-estimation RMS **0.354 m**, versus **0.830 m** for raw tether reconstruction; XYZ RMS was `[0.275,0.217,0.052]` m.
+- 3D velocity-estimation RMS **0.602 m/s**; this remains a limitation at the lower telemetry rate.
+- Position marginal +/-2-sigma coverage of **97.1%, 99.2%, 99.2%** in XYZ. These bounds were conservative in this run.
+- Mean six-state NEES **3.01**, with all checked output covariances positive definite.
+- Physical position tracking to the moving target of **0.780 m** 3D RMS. This differs from estimation accuracy and still includes motion transients.
+
+Late in the 10-Hz run, measured velocity-pair receipt skews were around 60–100 ms, exceeding the existing 50-ms gate. The logs show skipped velocity corrections, and the covariance plot shows uncertainty increasing accordingly. A 120-ms skew setting was explored but its recording was interrupted before a full window; it is **not selected**. The validated 50-ms limit is retained. Proper acquisition-time alignment and bias modelling remain future improvements rather than hidden algorithm changes in this tuning.
+
+The small [machine-readable results](../docs/tether-ekf-tuning-2026-12-03.json) retain the candidate metrics, settings, profile and limitations. Full raw experiment logs are external working artifacts. Metrics linearly interpolate Gazebo attachment truth to ROS receipt times; the estimator's headerless Vector3 outputs do not permit exact acquisition-time alignment.
+
+![Final headless EKF position and uncertainty](../docs/images/tether-ekf-tuning-position.png)
+
+#### Reading the covariance propagation
+
+The state is $x=[r_x,r_y,r_z,v_x,v_y,v_z]^T$. Its 6x6 covariance is an uncertainty model:
+
+$$
+P=E[(x-\hat x)(x-\hat x)^T]
+ =\begin{bmatrix}P_{rr}&P_{rv}\\P_{vr}&P_{vv}\end{bmatrix}.
+$$
+
+`P_rr` contains position variances/covariances [m²]; `P_vv` contains velocity variances/covariances [m²/s²]; `P_rv` and `P_vr` contain position/velocity cross-covariance [m²/s]. A marginal position standard deviation is `sqrt(P(i,i))`, not `P(i,i)`. For example, 0.09 m² means 0.30 m standard deviation. Positive `P(rx,vx)` means the model associates positive X position error with positive X velocity error; it does not mean either state value must be positive.
+
+Between observations, the constant-relative-velocity model propagates uncertainty:
+
+$$
+F=\begin{bmatrix}I&\Delta t I\\0&I\end{bmatrix},\qquad
+P^-=F P^+ F^T+Q,
+$$
+
+$$
+Q=\begin{bmatrix}\frac{\Delta t^3}{3}Q_a&\frac{\Delta t^2}{2}Q_a\\
+\frac{\Delta t^2}{2}Q_a&\Delta t Q_a\end{bmatrix},\qquad
+Q_a=\operatorname{diag}(0.5,0.5,0.25).
+$$
+
+Here `Delta t` is actual elapsed simulation time, `I` is 3x3 identity, `0` a 3x3 zero block, and `Q_a` is continuous white-acceleration spectral density [m²/s³], not a position standard deviation. Superscript `-` denotes the prediction before correction; `+` denotes the corrected state. At `dt=0.1 s`, the X/Y process contributions are `Q_rr=0.0001667 m²`, `Q_rv=0.0025 m²/s`, and `Q_vv=0.05 m²/s²`; Z receives half these values. Uncertain velocity therefore increases position uncertainty through `F`, while `Q` adds uncertainty for unexpected acceleration. Individual covariance entries need not all increase monotonically.
+
+For an observation `z` with model `h(x)`, Jacobian `H`, and measurement covariance `R`:
+
+$$
+\nu=z-h(\hat x^-),\quad S=HP^-H^T+R,\quad
+K=P^-H^T S^{-1},\quad \hat x^+=\hat x^-+K\nu,
+$$
+
+$$
+P^+=(I_6-KH)P^-(I_6-KH)^T+KRK^T.
+$$
+
+`nu` is the innovation, `S` its expected covariance, `K` the gain, and `I_6` the 6x6 identity. The code solves the innovation system rather than explicitly inverting `S` and uses the Joseph covariance update above. Smaller measurement uncertainty generally gives that observation more influence. Cross-covariance lets a velocity observation also correct position. These standard prediction/update equations are developed in [Särkkä and Svensson, Bayesian Filtering and Smoothing](https://users.aalto.fi/~ssarkka/pub/bfs_book_2023_online.pdf).
+
+The raw tether measurement covariance starts as `diag(0.15²,0.08²,0.08²)` for range [m] and the two angles [rad]. The code transforms the angular part into the two projected unit-bearing residuals with the direction Jacobian and tangent basis `B`; it does not insert angular variances as Cartesian position variances. At exact overhead, the conservative angular envelope plus noise floor gives tangent variances `0.08²+0.08²+0.02²=0.0132` each. At 10 m, this corresponds approximately to 1.15 m sideways measurement standard deviation per tangent axis before fusion. The velocity observation covariance is `diag(0.8²,0.8²,0.2²)` [m²/s²].
+
+The published covariance is row-major in `/gz/tether/ekf/covariance`, ordered `[rx,ry,rz,vx,vy,vz]` on both axes. It is the output prediction at control time, not a recording of every internal prior/posterior. Plot `sqrt(P(0,0))`, `sqrt(P(1,1))`, `sqrt(P(2,2))` for position uncertainty, and indices 3–5 for velocity uncertainty. Normalized cross-correlation is `P(i,j)/sqrt(P(i,i)*P(j,j))`. Growing bounds during missing/rejected observations are expected; persistently tiny bounds with large truth error indicate overconfidence.
+
+For a calibrated Gaussian model, +/-2 sigma gives approximately 95% marginal coverage for **one component**. A joint 95% 3D position ellipsoid instead satisfies `(r-r_hat)^T P_rr^-1 (r-r_hat) <= 7.815`; its semi-axes are `sqrt(7.815*lambda_i)`, where `lambda_i` are eigenvalues of `P_rr`, along that block’s eigenvectors. See the [NIST chi-square critical values](https://www.itl.nist.gov/div898/handbook/eda/section3/eda3674.htm). The analogous velocity ellipsoid uses `P_vv`.
+
+`NIS = nu^T S^-1 nu` measures innovation size relative to predicted uncertainty; the three-residual gate remains 11.345. `NEES = error^T P^-1 error` uses full state ground truth and has ideal mean six under a correctly calibrated six-state Gaussian model. Neither is a per-sample target. Correlated observations, timing approximations, bias, rejection and the conservative overhead covariance mean these experiments do not establish global statistical calibration. Covariance describes the estimator's belief, not guaranteed physical error bounds.
+
+![Final headless covariance evolution](../docs/images/tether-ekf-tuning-covariance.png)
+
 ### Position controller and target altitude
 
 RAW reconstructs the aircraft attachment position relative to the fairlead from endpoint range, azimuth and elevation. EKF supplies its Cartesian position state instead. Angles are in radians and both feedback paths use Gazebo world ENU axes.
