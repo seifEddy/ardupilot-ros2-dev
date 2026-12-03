@@ -115,7 +115,7 @@ EMA and intelligent EMA, their alpha/lag parameters, and the separate `relative_
 
 ### Ground truth versus noisy telemetry and EKF
 
-The tether plugin publishes a clean copy of each sensor-like measurement under `/tether/ground_truth/`; `gazebo_bridge.launch.py` exposes these under `/gz/tether/ground_truth/` for both fixed and mobile tether worlds. Existing `/gz/tether/<name>` measurements retain their configured noise. Compare matching `length`, `range`, `extension`, `payout_rate`, `tension`, `azimuth`, `elevation`, `drum_load_torque`, and `anchor_force` topics directly. Motor diagnostics already have no synthetic noise and are unchanged.
+The tether plugin publishes a clean copy of each sensor-like measurement under `/tether/ground_truth/`; `gazebo_bridge.launch.py` exposes these under `/gz/tether/ground_truth/` for both fixed and mobile tether worlds. Existing `/gz/tether/<name>` measurements retain their configured noise. SDF `<range_std>` [m], `<azimuth_std>` [rad], and `<elevation_std>` [rad] independently set the three tether sensor standard deviations (currently 0.15, 0.08, 0.08). Omitted values fall back to `<std_noise>`, which still configures the other measurements. The EKF YAML matches these three raw sensor standard deviations in `relative_ekf.tether_std`; they are not variances. Restart Gazebo after SDF changes and restart the supervisor after EKF parameter changes. Compare matching `length`, `range`, `extension`, `payout_rate`, `tension`, `azimuth`, `elevation`, `drum_load_torque`, and `anchor_force` topics directly. Motor diagnostics already have no synthetic noise and are unchanged.
 
 For PlotJuggler, overlay x/y/z components of:
 
