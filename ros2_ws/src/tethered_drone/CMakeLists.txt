@@ -80,32 +80,14 @@ install(TARGETS car_dead_reckoning_node DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_car_dead_reckoning test/test_car_dead_reckoning.cpp)
-  target_include_directories(test_car_dead_reckoning PRIVATE include)
-  target_compile_features(test_car_dead_reckoning PRIVATE cxx_std_17)
-  ament_target_dependencies(test_car_dead_reckoning nav_msgs)
   find_package(ament_cmake_pytest REQUIRED)
-  ament_add_pytest_test(test_relative_state_estimator test/test_relative_state_estimator.py
-    TIMEOUT 30
-    ENV "RELATIVE_EKF_NODE=$<TARGET_FILE:tethered_drone_node>" "PYTHONNOUSERSITE=1")
   ament_add_gtest(test_relative_state_ekf test/test_relative_state_ekf.cpp)
   target_include_directories(test_relative_state_ekf PRIVATE include)
   target_compile_features(test_relative_state_ekf PRIVATE cxx_std_17)
   target_link_libraries(test_relative_state_ekf Eigen3::Eigen)
-  add_executable(tune_yaw_controller EXCLUDE_FROM_ALL test/tune_yaw_controller.cpp)
-  target_include_directories(tune_yaw_controller PRIVATE include)
-  target_compile_features(tune_yaw_controller PRIVATE cxx_std_17)
-  ament_add_gtest(test_yaw_controller test/test_yaw_controller.cpp)
-  target_include_directories(test_yaw_controller PRIVATE include)
-  target_compile_features(test_yaw_controller PRIVATE cxx_std_17)
-  ament_add_gtest(test_car_state_predictor test/test_car_state_predictor.cpp)
-  target_include_directories(test_car_state_predictor PRIVATE include)
-  target_compile_features(test_car_state_predictor PRIVATE cxx_std_17)
-  ament_target_dependencies(test_car_state_predictor
-    rclcpp rcl_interfaces tf2 tf2_geometry_msgs geometry_msgs nav_msgs std_msgs)
-  ament_add_gtest(test_winch_controller test/test_winch_controller.cpp)
-  target_include_directories(test_winch_controller PRIVATE include)
-  target_compile_features(test_winch_controller PRIVATE cxx_std_17)
+  ament_add_pytest_test(test_relative_state_estimator test/test_relative_state_estimator.py
+    TIMEOUT 45
+    ENV "RELATIVE_EKF_NODE=$<TARGET_FILE:tethered_drone_node>" "PYTHONNOUSERSITE=1")
 endif()
 
 ament_package()

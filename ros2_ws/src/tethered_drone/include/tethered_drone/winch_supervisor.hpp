@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "tethered_drone/car_state_predictor.hpp"
-#include "tethered_drone/estimator.hpp"
+#include "tethered_drone/filter.hpp"
 #include "tethered_drone/relative_state_ekf.hpp"
 #include "tethered_drone/pid.hpp"
 #include "tethered_drone/winch_controller.hpp"
@@ -93,9 +93,7 @@ class WinchSupervisor : public rclcpp::Node
     private:
         template<typename Message>
         void subscribe_to(const std::string &topic, Received<Message> &sample);
-        template<typename Message>
-        void subscribe_to_tether(const std::string &topic, Received<Message> &raw,
-            Received<Message> &corrected, bool wrap_angle = false);
+        void update_relative_state();
         std::optional<geometry_msgs::msg::Vector3> relative_velocity() const;
         std::optional<geometry_msgs::msg::Vector3> station_velocity() const;
         std::optional<geometry_msgs::msg::Vector3> aircraft_attachment_rotation_velocity() const;
@@ -138,14 +136,14 @@ class WinchSupervisor : public rclcpp::Node
 
         QuadTelemetry quad_;
         TetherTelemetry tether_;
-        TetherTelemetry corrected_tether_;
         FilterType filter_type_{FilterType::RAW_SENSOR};
-        double ema_alpha_{0.1};
-        std::string alpha_parameter_{"ema.alpha"};
         std::unique_ptr<CarStatePredictor> car_predictor_;
         std::string station_odometry_topic_;
-        std::unique_ptr<Estimator<geometry_msgs::msg::Vector3>> position_estimator_;
-        std::shared_ptr<const std_msgs::msg::Float64> last_position_range_;
+        std::optional<geometry_msgs::msg::Vector3> selected_position_, selected_velocity_;
+        std::optional<geometry_msgs::msg::Vector3> ekf_position_, ekf_velocity_;
+        rclcpp::Time selected_state_time_{0, 0, RCL_ROS_TIME};
+        rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr selected_velocity_pub_;
+        rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr selected_state_valid_pub_;
         void configure_relative_ekf(const std::string &tether);
         void publish_relative_ekf();
         void report_relative_ekf(const std::string &category, const std::string &reason,
@@ -158,7 +156,6 @@ class WinchSupervisor : public rclcpp::Node
         std::map<std::string, EkfLog> ekf_logs_;
         rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ekf_invalid_reason_pub_;
         RelativeStateEkf relative_ekf_;
-        bool relative_ekf_enabled_{false};
         double ekf_max_input_skew_{0.05}, ekf_max_measurement_age_{0.5};
         std::optional<rclcpp::Time> ekf_time_, last_ekf_tick_, last_ekf_tether_time_;
         std::shared_ptr<const std_msgs::msg::Float64> last_ekf_range_, last_ekf_azimuth_, last_ekf_elevation_;
