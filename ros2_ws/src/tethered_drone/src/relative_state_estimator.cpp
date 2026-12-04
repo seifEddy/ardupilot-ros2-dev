@@ -148,10 +148,10 @@ void WinchSupervisor::publish_relative_ekf()
     }
     else if (!(fresh(tether_.range) && fresh(tether_.azimuth) && fresh(tether_.elevation)))
         report_relative_ekf("tether timing", "");
-    bool velocity_pending = fresh(quad_.odometry) && quad_.odometry.message != last_ekf_quad_;
+    bool velocity_pending = odometry_velocity_enabled_ && fresh(quad_.odometry) && quad_.odometry.message != last_ekf_quad_;
     rclcpp::Time velocity_time = quad_.odometry.received_at;
-    bool velocity_available = fresh(quad_.odometry);
-    if (!station_odometry_topic_.empty())
+    bool velocity_available = odometry_velocity_enabled_ && fresh(quad_.odometry);
+    if (odometry_velocity_enabled_ && !station_odometry_topic_.empty())
     {
         velocity_time = std::max(velocity_time, station.received_at);
         velocity_available = velocity_available && fresh(station) &&
@@ -191,8 +191,8 @@ void WinchSupervisor::publish_relative_ekf()
         report_relative_ekf(name, reason, detail);
         return !reason.empty();
     };
-    bool invalid_odometry = inspect_odometry("quad velocity", quad_.odometry, 3.0);
-    if (!station_odometry_topic_.empty())
+    bool invalid_odometry = odometry_velocity_enabled_ && inspect_odometry("quad velocity", quad_.odometry, 3.0);
+    if (odometry_velocity_enabled_ && !station_odometry_topic_.empty())
         invalid_odometry = inspect_odometry("station velocity", station, 0.5) || invalid_odometry;
     report_relative_ekf("relative velocity", velocity_available && !measured_velocity && !invalid_odometry ?
         "attachment transformation produced a non-finite velocity" : "");

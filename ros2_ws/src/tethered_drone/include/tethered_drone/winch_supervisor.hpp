@@ -142,6 +142,10 @@ class WinchSupervisor : public rclcpp::Node
         FilterType filter_type_{FilterType::RAW_SENSOR};
         std::unique_ptr<CarStatePredictor> car_predictor_;
         std::string station_odometry_topic_;
+        bool odometry_velocity_enabled_{false};
+        Received<sensor_msgs::msg::Imu> station_imu_;
+        std::string station_imu_frame_;
+        double station_imu_max_age_{0.5};
         std::optional<geometry_msgs::msg::Vector3> selected_position_, selected_velocity_;
         std::optional<geometry_msgs::msg::Vector3> ekf_position_, ekf_velocity_;
         rclcpp::Time selected_state_time_{0, 0, RCL_ROS_TIME};

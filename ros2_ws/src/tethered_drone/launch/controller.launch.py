@@ -17,7 +17,7 @@ def start_controller(context):
         topic = ""
     parameters = [LaunchConfiguration("params_file")]
     car_params = LaunchConfiguration("car_winch_params_file").perform(context)
-    if topic and car_params != "none":
+    if car_params != "none":
         parameters.append(car_params)
     parameters.append({
         "station_odometry_topic": ParameterValue(topic, value_type=str),
@@ -40,9 +40,9 @@ def generate_launch_description():
         DeclareLaunchArgument("params_file", default_value=params_file),
         DeclareLaunchArgument("car_winch_params_file", default_value=os.path.join(
             get_package_share_directory("tethered_drone"), "config", "tethered_car_winch_params.yaml"),
-            description="Moving-station speed overrides; use none to keep only params_file"),
-        DeclareLaunchArgument("station_odometry_topic", default_value="/car/state",
-                              description="Car state input; use /car/ground_truth for clean state or none for a fixed station"),
+            description="Car winch speed overrides, independent of odometry; use none for a fixed station"),
+        DeclareLaunchArgument("station_odometry_topic", default_value="none",
+                              description="Optional legacy car state input; none disables station odometry for fixed or moving stations"),
         DeclareLaunchArgument("winch_enabled", default_value="true"),
         OpaqueFunction(function=start_controller),
     ])

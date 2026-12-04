@@ -73,3 +73,11 @@ Mode `1` flies a continuous circle. Mode `2` flies polygon vertices and uses `CD
 The `winch` branch adds a torque-limited motor to both tether worlds. Gazebo alone keeps passive brake/take-up behavior. Starting the ROS controller enables independent tension regulation through `/gz/tether/cmd_rate`; aircraft velocity commands are not reduced when the reel saturates. Rebuild the existing `TetherPlugin` library after updating the submodule, even if the startup script can already find it.
 
 See the [active actuator build and model guide](gz_ws/src/ardupilot_gazebo/docs/active_winch.md) and [ROS startup/tuning instructions](../ros2_ws/README.md#active-winch-tension-control). The legacy `/gz/tether/cmd_length` remains an ideal length servo for manual tests after disabling ROS winch control.
+
+## Station orientation sensor
+
+The fixed `tether_station` and mobile `tether_car` station now include a rigidly mounted 50 Hz IMU on `base_link`. The existing world `gz::sim::systems::Imu` system publishes `/station/imu`; the ROS bridge exposes `/gz/station/imu` with frame `station_imu`. Orientation is relative to ENU, including the initial station heading. Sensor axes align with station forward-left-up. It is not mounted on the rotating drum.
+
+The ROS controller now uses this station heading and gyro Z for yaw following. Car odometry, motion preview and translational station-velocity feed-forward are disabled by default; XYZ PID corrects tether-relative error. Station IMU acceleration is available but not yet used to predict station motion or added to the relative EKF. See [ROS startup and limitations](../ros2_ws/README.md#station-imu-and-tether-only-following).
+
+Gazebo IMU orientation is ideal simulation attitude. Gyro and acceleration noise are configured separately in each station SDF; these settings do not add orientation noise or define a calibrated heading covariance. Restart Gazebo after model edits and rebuild/source the ROS package for the bridge/controller changes. These SDF sensor additions require no Gazebo plugin rebuild.

@@ -2,6 +2,34 @@
 
 `tethered_drone` provides three entry points for the drone workflow. The combined launch supervises SITL, Gazebo, MAVROS, and the Gazebo bridge. The MAVROS-only launch is also the entry point for a physical flight controller. The bridge-only launch connects to an existing Gazebo instance. The differential-drive example remains available through `spawn_robot.launch.py` and requires its own controller dependencies.
 
+## Station IMU and tether-only following
+
+The default controller no longer subscribes to car odometry or car commands. It corrects the measured/estimated fairlead-to-UAV position error with XYZ PID; car-motion preview and translational station-velocity feed-forward are disabled. The six-state relative EKF retains UAV IMU acceleration prediction and projected tether correction. `odometry_velocity_enabled: false` disables its MAVROS-minus-station velocity observation and velocity initialization: UAV world velocity alone is not relative velocity when the station moves. Relative velocity is then inferred through the coupled prediction/tether updates. The station IMU acceleration is published for future work but is not yet subtracted in prediction; station acceleration remains assumed zero. Moving-station maneuvers therefore remain model disturbances, and tracking can lag without preview/feed-forward.
+
+Both `tether_station` and the roof-mounted station in `tether_car` contain a 50 Hz Gazebo IMU, mounted on the rigid station `base_link`, not on the rotating drum. `/station/imu` is bridged to **`/gz/station/imu`** (`sensor_msgs/msg/Imu`). Its sensor axes are forward-left-up and aligned with the station; the quaternion describes sensor orientation relative to ENU. Explicit ENU localization preserves a nonzero spawn heading instead of resetting heading to zero at startup. Current worlds use zero ENU heading offset. The message frame is `station_imu` and it carries simulation acquisition timestamps.
+
+The aircraft yaw controller now takes both heading and reference turn rate from this IMU; aircraft heading still comes from MAVROS. Positive yaw is counterclockwise about world +Z. IMU angular Z approximates heading rate for the approximately level station. Set `station_imu.topic`, `station_imu.frame` and `station_imu.max_age` in YAML before startup. Both source and receipt times must be fresh; future/zero timestamps, wrong frame, unavailable orientation/rate and invalid quaternions disable yaw and reset its PID, with zero yaw rate and `/gz/tether/yaw/valid=false`. There is no fallback to car heading. Fixed stations can also provide a nonzero heading reference. XYZ control continues from tether position if station heading becomes unavailable.
+
+Gazebo supplies **ideal orientation**, not a magnetometer-based AHRS estimate. The configured SDF noise affects gyro (0.002 rad/s per axis) and accelerometer (0.02 m/s² per axis) only. The bridge currently reports all-zero covariance arrays, which mean unknown covariance, not perfect confidence. No orientation noise is injected or heading covariance calibrated here. A physical accelerometer/gyro alone cannot supply drift-free absolute yaw; a future compass/AHRS or other heading reference will need its own noise/bias model. The relative EKF still has six states: station yaw is not yet a state or observation, so its H/R dimensions are unchanged and IMU angular noise is not reused as yaw covariance.
+
+```bash
+# Mobile station: ±5 m/s winch limits, independent of odometry selection.
+ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether_car mode:=headless
+ros2 launch tethered_drone controller.launch.py
+
+# Fixed station: retain the common ±2 m/s winch limits.
+ros2 launch tethered_drone controller.launch.py car_winch_params_file:=none
+
+ros2 topic echo /gz/station/imu --once --qos-reliability best_effort
+ros2 topic echo /gz/tether/yaw/reference --once
+ros2 topic echo /gz/tether/yaw/valid --once
+ros2 node info /controller
+```
+
+Plot `/gz/station/imu/orientation/{x,y,z,w}`, `/gz/station/imu/angular_velocity/z`, and the existing `/gz/tether/yaw/{reference,measurement,error,rate_command,valid}` diagnostics. The sensor also exposes `linear_acceleration/{x,y,z}` as body-frame specific force, including approximately +g on Z at rest. Integrating this acceleration for station position will require attitude/gravity compensation, bias handling and additional constraints to limit drift.
+
+The optional legacy car odometry/prediction code remains available for comparison. Re-enabling it requires explicitly selecting an odometry topic and the corresponding YAML switches; the current defaults leave it disconnected. In RAW mode without odometry there is no relative-velocity observation: winch tension PI remains active with zero radial-velocity feed-forward. EKF mode supplies its estimated relative velocity to the winch.
+
 ## Build
 
 Use [ROS 2 Humble](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html) and [the Harmonic build of ros_gz for Humble](https://gazebosim.org/docs/harmonic/ros_installation/#gazebo-harmonic-with-ros-2-humble). Install the Harmonic package from the Gazebo packages repository. MAVROS also needs the GeographicLib geoid dataset.
@@ -68,7 +96,7 @@ ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether mode:=gui
 In a second sourced terminal, start the supervisor.
 
 ```bash
-ros2 launch tethered_drone controller.launch.py station_odometry_topic:=none
+ros2 launch tethered_drone controller.launch.py station_odometry_topic:=none car_winch_params_file:=none
 ```
 
 Use `ros2 node info /controller` from another sourced terminal to inspect the connections. Starting this node activates the station-relative position-control demo. Its 100 ms wall timer requests GUIDED mode and arming, then requests takeoff before publishing XYZ velocity commands. Run this demo with the tethered SITL stack and give it ownership of the flight setpoints. The Gazebo plugin starts in passive brake/take-up mode. The controller launch also enables a separate 50 Hz winch tension loop with radial-motion feed-forward. Aircraft and winch rate limits are independent.
@@ -98,9 +126,9 @@ ros2 run tethered_drone tethered_drone_node --ros-args \
 ros2 param get /controller filter_type
 ```
 
-RAW directly reconstructs Cartesian relative position from finite range, azimuth and elevation, with inputs no older than one simulation second. Its relative velocity is measured aircraft attachment velocity minus fairlead velocity. For this velocity output, aircraft odometry must be within 0.5 s; moving-station odometry also requires 0.5 s freshness. Body-frame twists are rotated into aligned world ENU axes and include the aircraft offset `(-0.08,0,-0.06)` m and mobile fairlead offset `(0,0,1.82)` m. An empty station odometry topic denotes a fixed anchor. Raw measurements are not smoothed.
+RAW directly reconstructs Cartesian relative position from finite range, azimuth and elevation, with inputs no older than one simulation second. Raw measurements are not smoothed. With the default `odometry_velocity_enabled=false`, RAW does not publish relative velocity and winch tension PI runs without radial-velocity feed-forward. The optional odometry velocity path requires `odometry_velocity_enabled=true`: it subtracts fairlead velocity from aircraft attachment velocity, rotating body twists into aligned world ENU axes with the aircraft offset `(-0.08,0,-0.06)` m and mobile fairlead offset `(0,0,1.82)` m. Without a station odometry topic that optional path assumes a fixed anchor; do not enable it for a moving station whose velocity is unknown.
 
-EKF supplies both its estimated relative position and velocity. There is **no automatic RAW fallback** when EKF output is unavailable. Invalid/uninitialized/stale EKF output stops selected-state publication, resets the XYZ PID and requests zero aircraft velocity when GUIDED and armed. The winch releases its active command when its selected position/velocity is unavailable. This returns the plugin to passive behavior. Estimator validity does not guarantee that the aircraft is armed or that all other control inputs are ready.
+EKF supplies both its estimated relative position and velocity. There is **no automatic RAW fallback** when EKF output is unavailable. Invalid/uninitialized/stale EKF output stops selected-state publication, resets the XYZ PID and requests zero aircraft velocity when GUIDED and armed. The winch releases its active command when selected position or required tension/payout telemetry is unavailable. If velocity alone is unavailable, its radial feed-forward is zero. This returns the plugin to passive behavior. Estimator validity does not guarantee that the aircraft is armed or that all other control inputs are ready.
 
 Selected-state diagnostics under the configured tether namespace (default `/gz/tether`) are:
 
@@ -109,7 +137,7 @@ Selected-state diagnostics under the configured tether namespace (default `/gz/t
 - `relative_velocity_corrected`: the selected measured RAW or estimated EKF relative attachment velocity [m/s], used with selected position to calculate the winch radial rate.
 - `relative_state_valid`: whether selected position feedback is available. Selected velocity may separately be unavailable in RAW mode if odometry is missing/stale.
 
-All vectors use fixed world ENU axes, from the fairlead toward the aircraft tether attachment. Position diagnostics update on the 100 ms aircraft timer, independently of arming and target validation. Both modes still require fresh paid-out `length` for the takeoff gate; this gate now uses the raw encoder measurement. Station/car preview and yaw references keep their existing sources. Winch tension and payout rate remain raw measurements with the winch controller's own time-constant filtering.
+All vectors use fixed world ENU axes, from the fairlead toward the aircraft tether attachment. Position diagnostics update on the 100 ms aircraft timer, independently of arming and target validation. Both modes still require fresh paid-out `length` for the takeoff gate; this gate now uses the raw encoder measurement. Station/car preview is disabled by default; yaw reference comes from the station IMU. Winch tension and payout rate remain raw measurements with the winch controller's own time-constant filtering.
 
 EMA and intelligent EMA, their alpha/lag parameters, and the separate `relative_estimator.type` selector are removed. `filter.hpp` now contains only the RAW/EKF enum and parser; the unused templated `Filter`/`Estimator` implementation is removed. Per-scalar and `anchor_force_corrected` EMA topics are no longer published; plot the raw scalar topics or the dedicated winch diagnostics instead. The EKF uses range plus projected unit-bearing residuals.
 
@@ -147,7 +175,7 @@ source install/setup.bash
 
 ### Projected-bearing relative-state EKF
 
-`filter_type: EKF` both enables the EKF and selects its output as controller feedback. `filter_type: RAW` skips EKF execution and its dedicated publishers. The selector and all `relative_ekf.*` settings are read-only after startup. Set them in `config/tethered_drone_params.yaml` or a custom YAML, then restart. The supplied YAML uses `/car/ground_truth` for station odometry when run directly; `controller.launch.py` defaults its `station_odometry_topic` argument to `/car/state`. Keep world and MAVROS ENU axes aligned.
+`filter_type: EKF` both enables the EKF and selects its output as controller feedback. `filter_type: RAW` skips EKF execution and its dedicated publishers. The selector and all `relative_ekf.*` settings are read-only after startup. Set them in `config/tethered_drone_params.yaml` or a custom YAML, then restart. The supplied YAML leaves station odometry empty and `controller.launch.py` defaults to `station_odometry_topic:=none`; both fixed and moving stations use tether feedback and station IMU heading. Keep world and MAVROS ENU axes aligned.
 
 The header `include/tethered_drone/relative_state_ekf.hpp` owns one six-state vector `[rx, ry, rz, vx, vy, vz]` and full 6x6 covariance. Position points from the fairlead to the UAV tether attachment and velocity is its derivative, expressed along fixed world ENU axes. It propagates measured relative acceleration when a usable IMU input is available, and otherwise retains constant-relative-velocity prediction, using actual elapsed time and continuous white-acceleration process covariance. The configured spectral densities have units m²/s³. It converts raw azimuth/elevation to a unit direction and corrects range plus two direction-error components in a frozen tangent basis, solves the innovation system with LLT and applies Joseph covariance updates. A fresh measured relative attachment velocity is a separate linear observation. The core accepts a full velocity covariance; the node currently uses the configurable world-axis `velocity_std` diagonal as a conservative approximation, not automatic attitude/twist covariance propagation.
 
@@ -155,7 +183,7 @@ The IMU input is configured under `relative_ekf.imu` in `config/tethered_drone_p
 
 `ImuAcceleration` in `include/tethered_drone/imu_acceleration.hpp` removes the configured body-frame accelerometer `bias`, rotates into world ENU and adds `[0, 0, -gravity]`. It also adds `R * (angular_acceleration.cross(d) + angular_velocity.cross(angular_velocity.cross(d)))` for the IMU-to-attachment offset `d`. The supplied offset is `[-0.08, 0, -0.06]` m, assuming the IMU lies at the modeled body origin. Angular acceleration comes from filtered differences of successive gyro samples; `angular_acceleration_tau` is 0.05 s. The first sample and the first sample after a gap use zero angular acceleration. Bias is calibrated configuration, not an estimated state.
 
-**Station/fairlead acceleration is assumed zero in this first implementation**, including when the station odometry topic is configured. Thus the prepared UAV attachment acceleration is used directly as relative acceleration. A future station IMU must supply gravity-compensated world fairlead acceleration, including its mounting/attachment correction, to subtract before prediction. Accelerating and turning cars violate the present zero-station-acceleration approximation; station velocity is still subtracted in the existing velocity observation.
+**Station/fairlead acceleration is assumed zero in this first implementation**, including when the station odometry topic is configured. Thus the prepared UAV attachment acceleration is used directly as relative acceleration. The future station-acceleration fusion path must supply gravity-compensated world fairlead acceleration, including its mounting/attachment correction, to subtract before prediction. Accelerating and turning cars violate the present zero-station-acceleration approximation; the optional odometry velocity observation is disabled by default. The new station sensor is not yet used to subtract acceleration in prediction.
 
 The six-state prediction is `x_next = F*x + G*a`, where `F = [[I, dt*I], [0, I]]` and `G = [[0.5*dt*dt*I], [dt*I]]`. Tether and velocity correction formulas, their H/R structures and sensor-noise settings remain unchanged. IMU white-noise density contributes to Q through `D = diag(acceleration_spectral_density) + R_body_to_world * diag(imu.noise_density^2) * R_body_to_world.transpose()`, then `Q = [[dt^3/3*D, dt^2/2*D], [dt^2/2*D, dt*D]]`. `imu.noise_density` is a continuous amplitude density in m/s²/sqrt(Hz); its square has units m²/s³. This is a continuous-white-noise model, **not** the held-sample covariance formula `G*Sigma_sample*G.transpose()`. The ROS IMU covariance availability flags are checked, but their per-sample covariance values are not interpreted as spectral densities. The supplied IMU amplitude densities are `[0.02, 0.02, 0.02]`; residual model spectral densities are `[0.1, 0.1, 0.05]`. These are effective simulation settings, not a hardware IMU noise calibration. They affect covariance, not the values published on `/gz/tether/ekf/imu_acceleration`. Existing model spectral density represents remaining uncertainty; do not independently count the same IMU noise twice. Attitude uncertainty, gyro differentiation error, persistent bias uncertainty and correlations with the ArduPilot-derived velocity are not explicitly estimated; residual model Q only approximates their effects.
 
@@ -167,7 +195,7 @@ For PlotJuggler, `/gz/tether/ekf/imu_acceleration` is the prepared ENU attachmen
 
 An 80-second isolated headless Gazebo/ArduPilot/MAVROS hover check held the car commands at zero. Over the evaluated 5–80 s window, both EKF and IMU-input validity were 100%; prepared mean ENU acceleration was approximately `[0.0019, 0.0016, -0.0005]` m/s². This checks live MAVROS frames, acquisition timestamps and gravity handling. It is not a comparison against the previous EKF, a moving-station acceleration validation, or a noise calibration. C++ and ROS tests additionally exercise the mathematical conversion and prediction/fallback paths.
 
-Initialization converts the first coherent raw tether triple to Cartesian position, maps the same radial/tangent observation covariance to position with an added position floor, and optionally consumes a nearby velocity once as an uncertain prior. It never initializes to the requested target altitude. `tether_std` still describes raw range/azimuth/elevation standard deviations in metres/radians/radians (currently 0.08 each); `velocity_std` uses m/s (0.3, 0.3, 0.2). The default 11.345 NIS gate is a starting three-residual 99% threshold, not a flight-tuned guarantee. Zero disables gating. Invalid inputs, geometry, outliers or numerical failures do not corrupt an accepted state.
+Initialization converts the first coherent raw tether triple to Cartesian position, maps the same radial/tangent observation covariance to position with an added position floor, and optionally consumes a nearby velocity once as an uncertain prior. It never initializes to the requested target altitude. `tether_std` describes raw range/azimuth/elevation standard deviations in metres/radians/radians (currently 0.15, 0.08, 0.08); `velocity_std` uses m/s (0.8, 0.8, 0.2) for the optional, disabled-by-default velocity observation. The default 11.345 NIS gate is a starting three-residual 99% threshold, not a flight-tuned guarantee. Zero disables gating. Invalid inputs, geometry, outliers or numerical failures do not corrupt an accepted state.
 
 The projected measurement uses `u = r / norm(r)` and a 2x3 orthonormal basis `B` perpendicular to the predicted direction. The innovation is `[range_measured - norm(r); B * (u_measured - u)]`, and its 3x6 Jacobian has position rows `[u.transpose(); B / norm(r)]` and zero velocity columns. Keep `B` fixed for one correction; it is recomputed at the next event. `max_bearing_innovation` (default 1.0471975511965976 rad, 60 degrees) rejects large direction disagreements before their projection can alias opposite directions.
 
@@ -179,7 +207,7 @@ The EKF publishes `/gz/tether/ekf/relative_position` and `/gz/tether/relative_ve
 
 For PlotJuggler, compare `/gz/tether/relative_position` (raw), `/gz/tether/relative_position_corrected` (selected feedback), and `/gz/tether/ekf/relative_position` (present in EKF mode). Include the validity flags and `/mavros/setpoint_raw/local` to see the applied velocity request.
 
-Dedicated diagnostics are published on the controller timer while `filter_type=EKF`:
+Dedicated diagnostics are published on the controller timer while `filter_type=EKF`. Velocity innovation/NIS/status topics are inactive unless `odometry_velocity_enabled=true`; a retained or zero value is not evidence that a velocity correction occurred:
 
 - `/gz/tether/ekf/relative_position`: `Vector3`, EKF-only ENU relative position [m].
 - `/gz/tether/relative_velocity_estimated`: `Vector3`, EKF-only ENU relative velocity [m/s].
@@ -312,29 +340,30 @@ v_i = clamp(kp_i × error_i + I_i + kd_i × D_i, min_velocity_i, max_velocity_i)
 The target is `(0.0, 0.0, target_altitude_z)` metres relative to the fairlead; X and Y are hardcoded in `follow_station_at()`. Three independent position PID loops produce world ENU velocity commands. With `station_velocity_feedforward=true`, the controller adds the station attachment velocity and subtracts the aircraft attachment's rotational velocity to command the aircraft body centre. Feed-forward participates in the aircraft's own velocity saturation and anti-windup. ArduPilot's inner velocity and attitude controllers track these commands in GUIDED mode. The X target has been restored to zero; the projected EKF measurement model supports overhead estimation and supplies feedback when `filter_type=EKF`.
 
 Velocity setpoints use an outer heading-to-yaw-rate controller from
-`include/tethered_drone/yaw_controller.hpp`. The reference is the measured car
+`include/tethered_drone/yaw_controller.hpp`. The reference is the station IMU
 heading and feedback is the MAVROS aircraft odometry heading. Both quaternions
-must be finite, nonzero, and received within 0.5 s; they are normalized before
-extracting yaw. Car and MAVROS world ENU heading references must be aligned.
+must be finite and nonzero; they are normalized before extracting yaw. Aircraft
+odometry must be received within 0.5 s; station IMU acquisition and receipt ages
+must satisfy `station_imu.max_age`. Station and MAVROS ENU references must be aligned.
 
 ```text
-heading_error = wrap_to_pi(car_yaw - quad_yaw)
+heading_error = wrap_to_pi(station_yaw - quad_yaw)
 P = yaw.kp * heading_error
 I_candidate = clamp(I + yaw.ki * heading_error * dt, +/- yaw.integral_limit)
-D = yaw.kd * low_pass(car_yaw_rate - wrap_to_pi(quad_yaw - previous_quad_yaw) / dt)
-FF = car_yaw_rate + yaw.acceleration_feedforward * low_pass(d(car_yaw_rate)/dt)
+D = yaw.kd * low_pass(station_yaw_rate - wrap_to_pi(quad_yaw - previous_quad_yaw) / dt)
+FF = station_yaw_rate + yaw.acceleration_feedforward * low_pass(d(station_yaw_rate)/dt)
 yaw_rate_cmd = clamp(FF + P + I + D, +/- yaw.max_rate)
 ```
 
 This is a full PID outer loop with conditional-integration anti-windup; ArduPilot closes the inner
 rate/attitude control. P and I use the shortest heading error across +/-pi. D
-uses measured car rate minus the wrapped aircraft heading rate, so following a
+uses measured station IMU rate minus the wrapped aircraft heading rate, so following a
 turn does not itself create derivative drag. The angle boundary does not create
 a 2*pi spike, and a reference-angle step does not kick D. Its filter
 uses `alpha_D = dt / (yaw.derivative_tau + dt)`. The optional feed-forward uses
-measured car body angular Z as a planar approximation of heading rate. A nonfinite
-car rate contributes zero feed-forward while valid heading feedback can still
-align the quad. Filtered measured car angular acceleration is also fed forward
+measured station IMU body angular Z as a planar approximation of heading rate. A nonfinite
+station rate disables yaw when rate feed-forward is enabled. Filtered measured
+station angular acceleration is also fed forward
 to compensate yaw-response lag when turns start or stop. Its gain is in seconds;
 set `yaw.acceleration_feedforward=0.0` to disable this extra term. The same
 derivative time constant filters both rate error and reference acceleration.
@@ -353,7 +382,7 @@ The outgoing `PositionTarget` enables XYZ velocity and yaw rate together, with
 yaw angle ignored (type mask 1479). See the
 [ArduPilot Guided command reference](https://ardupilot.org/dev/docs/copter-commands-in-guided-mode.html).
 Reversing changes translation without adding 180 degrees to the yaw reference.
-For a fixed station, disabled yaw control, or missing/stale/invalid heading data,
+For disabled yaw control or missing/stale/invalid heading data,
 the yaw controller requests zero yaw rate. Its calculation does not change XYZ;
 the existing translation freshness checks may independently request zero velocity.
 Attachment-velocity coordinate transforms do not command rotation.
@@ -389,7 +418,7 @@ field is ignored. The outgoing rate is also visible on
 `/mavros/setpoint_raw/local/yaw_rate`. A stopped controller leaves historical
 samples in plotting buffers; check topic activity and flight state too.
 
-Tune each axis under `pid.x`, `pid.y`, and `pid.z` in `src/tethered_drone/config/tethered_drone_params.yaml`. Each has `kp` [s⁻¹], `ki` [s⁻²], `kd` [dimensionless], `min_velocity` and `max_velocity` [m/s], `integral_limit` [m/s], and `derivative_tau` [s]. The current YAML gains `(kp, ki, kd)` are X `(0.6, 0.004, 0.15)`, Y `(0.6, 0.002, 0.15)`, and Z `(0.7, 0.02, 0.15)`. The integral gains were retuned with noisy car velocity and dead reckoning; the historical headless results below predate this retuning. X/Y velocity limits are ±5 m/s; Z is −5 to +5 m/s. The X/Y integral contributions are limited to ±0.4 m/s and Z to ±0.1 m/s. Derivative time constants are 0.25 s for X/Y and 0.2 s for Z. These are starting values for this simulation, and require retuning if the aircraft, tether, filtering, or update rate changes.
+Tune each axis under `pid.x`, `pid.y`, and `pid.z` in `src/tethered_drone/config/tethered_drone_params.yaml`. Each has `kp` [s⁻¹], `ki` [s⁻²], `kd` [dimensionless], `min_velocity` and `max_velocity` [m/s], `integral_limit` [m/s], and `derivative_tau` [s]. The current YAML gains `(kp, ki, kd)` are X `(0.6, 0.001, 0.15)`, Y `(0.6, 0.001, 0.15)`, and Z `(0.7, 0.02, 0.15)`. The integral gains were retuned with noisy car velocity and dead reckoning; the historical headless results below predate this retuning. X/Y velocity limits are ±5 m/s; Z is −5 to +5 m/s. The X/Y integral contributions are limited to ±0.4 m/s and Z to ±0.1 m/s. Derivative time constants are 0.25 s for X/Y and 0.2 s for Z. These are starting values for this simulation, and require retuning if the aircraft, tether, filtering, or update rate changes.
 
 The derivative uses measured position to avoid a derivative kick on a target step. It is smoothed with `alpha_D = dt / (derivative_tau + dt)`. Integration freezes when it would push an output further into saturation, and can unwind when the error reverses. Setting `ki` or `kd` to zero disables that contribution. Limits apply independently per axis, so the combined horizontal speed can reach √2 times the axis limit.
 
@@ -490,14 +519,9 @@ ros2 service list | grep -E 'mavros/(set_mode|cmd/arming)'
 
 A state-topic publisher confirms that the ROS interface is present. Its `connected` field confirms the MAVLink heartbeat connection. The supervisor also requires fresh tether length and valid selected relative position before attempting mode or arming requests. Arming can still be rejected while the estimator and sensors initialize. Read `/mavros/statustext/recv` for the FCU reason. During the isolated startup check, `Arm: Accels inconsistent` cleared after settling and a subsequent request succeeded.
 
-### Car state prediction and aircraft preview
+### Optional legacy car state prediction and aircraft preview (disabled by default)
 
-`include/tethered_drone/car_state_predictor.hpp` owns the car subscriptions: the
-configured `station_odometry_topic` (normally `/car/state`, `Odometry`) and
-`car_prediction.command_topic` (normally `/car/cmd_vel`, `Twist`). The supervisor
-also uses that same measured odometry for station velocity, tether prediction,
-and yaw following. A fixed station (`station_odometry_topic:=none`) has no car
-subscriptions and no preview contribution.
+`include/tethered_drone/car_state_predictor.hpp` retains the optional car subscriptions: a nonempty `station_odometry_topic` (`Odometry`) and `car_prediction.command_topic` (normally `/car/cmd_vel`, `Twist`). The default empty state topic creates neither subscription. Explicitly enabling the legacy path also requires `car_prediction.enabled=true`; translational feed-forward and odometry velocity fusion have separate switches. This legacy path does not supply the yaw controller: station IMU heading is used in all cases.
 
 This is a short-horizon kinematic predictor, not a Kalman filter. Every control
 update starts from the latest measured chassis pose, body-forward speed, and
@@ -555,7 +579,7 @@ bias or counting station velocity twice. Set
 `car_prediction.velocity_feedforward=false` only to compare the older
 `Kp * predicted_displacement` formulation. The preview participates in the existing aircraft
 velocity saturation and anti-windup. It does not alter measured velocities used
-by RAW velocity feedback or the EKF observation, the altitude target, or the measured car heading used by yaw-rate control.
+by RAW velocity feedback or the EKF observation, the altitude target, or the station IMU heading used by yaw-rate control.
 The preview and `station_velocity_feedforward` switches are independent.
 
 Car state and command receipt ages must both be within 0.5 s of ROS simulation
@@ -613,10 +637,10 @@ For a fixed station, select `none` for the station odometry topic:
 
 ```bash
 ros2 launch tethered_drone copter_sim.launch.py world:=quad_x_tether mode:=gui
-ros2 launch tethered_drone controller.launch.py station_odometry_topic:=none
+ros2 launch tethered_drone controller.launch.py station_odometry_topic:=none car_winch_params_file:=none
 ```
 
-To run only the aircraft controller with the passive brake, pass `winch_enabled:=false`. A custom YAML is selected with `params_file:=/absolute/path/to/params.yaml`. Launch arguments override `winch.enabled` and `station_odometry_topic` in that file. For a moving station, `tethered_car_winch_params.yaml` is loaded after the main YAML and sets reel command limits to −5/+5 m/s. Edit that file to tune car reel speeds, or pass `car_winch_params_file:=none` to keep the speed settings from your main YAML. Fixed-station launches skip the car overrides and retain −2/+2 m/s. Direct execution without YAML defaults to winch disabled, fixed station, and RAW position filtering.
+To run only the aircraft controller with the passive brake, pass `winch_enabled:=false`. A custom YAML is selected with `params_file:=/absolute/path/to/params.yaml`. Launch arguments override `winch.enabled` and `station_odometry_topic` in that file. For a moving station, `tethered_car_winch_params.yaml` is loaded after the main YAML and sets reel command limits to −5/+5 m/s. Edit that file to tune car reel speeds, or pass `car_winch_params_file:=none` to keep the speed settings from your main YAML. The car overrides are independent of odometry; pass `car_winch_params_file:=none` for a fixed station to retain −2/+2 m/s. Direct execution without YAML defaults to winch disabled, fixed station, and RAW position filtering.
 
 The aircraft feedback/diagnostic loop runs at 10 Hz for either RAW or EKF. The winch loop runs separately at 50 Hz and uses a low-delay tension filter. Both tether worlds now publish at 50 Hz. In active mode the plugin uses motor torque to track cable speed, not the legacy ideal velocity command. Commands expire after 0.5 simulation seconds and return to the passive brake. Clock pauses do not consume that lease.
 
@@ -678,9 +702,10 @@ Set `<gaussian_noise>` to `0.0` to disable the injected velocity noise, then res
 
 The node uses message timestamps, so pausing Gazebo does not accumulate wall-clock motion. Duplicate timestamps are ignored; a backward timestamp reinitializes from the new raw pose after a simulation reset. Restarting the node also starts a new integration history. Non-finite planar velocities and changes to frame IDs during integration are rejected. Pose is expressed in `world`; twist remains in `car/chassis`. Covariance is not propagated: zero arrays do not represent confidence in the drifting state. Clean and noisy Gazebo publishers use separate covariance and TF topics, and no estimated TF is broadcast by this node.
 
-To select clean input or inspect the measured and integrated states:
+Car odometry topics remain available for plotting. To inspect them, or explicitly select an optional legacy car input:
 
 ```bash
+# Optional legacy odometry subscription; not used by default.
 ros2 launch tethered_drone controller.launch.py station_odometry_topic:=/car/ground_truth
 ros2 topic echo /car/state_raw --once
 ros2 topic echo /car/state --once
@@ -756,7 +781,7 @@ The [mobile demo GIF](../README.md#mobile-car-tracking-and-altitude-step) shows 
 
 ### Current controller assumptions (Needs some LOVE)
 
-Position PID gains and per-axis velocity limits are configurable in YAML and at runtime. Station-velocity feed-forward reduces following offsets, while position PID corrects residual error. A command-driven bicycle preview adds an optional short-horizon XY lead; it is not a Kalman state estimator. Its target altitude is relative to the fairlead, and its takeoff service requests 10 m above home through the length-based gate described above. Tether sample availability, finite range/angle checks, and sample-age rejection are implemented. Service-response sequencing and a flight-state machine remain further development steps. The winch has independent tension control. There is no speed-feasibility guard between aircraft and winch: faster aircraft motion is allowed to produce reel saturation, slack, or increased tension. Anti-windup bounds integrals; it does not make an infeasible motion feasible. Cable mass, physical sag, and cable-shape-aware estimation remain future work.
+Position PID gains and per-axis velocity limits are configurable in YAML and at runtime. Current defaults use tether-relative position error only, with no station odometry, translational feed-forward or motion preview. The retained legacy command-driven bicycle preview can add an optional short-horizon XY lead; it is not a Kalman state estimator. Its target altitude is relative to the fairlead, and its takeoff service requests 10 m above home through the length-based gate described above. Tether sample availability, finite range/angle checks, and sample-age rejection are implemented. Service-response sequencing and a flight-state machine remain further development steps. The winch has independent tension control. There is no speed-feasibility guard between aircraft and winch: faster aircraft motion is allowed to produce reel saturation, slack, or increased tension. Anti-windup bounds integrals; it does not make an infeasible motion feasible. Cable mass, physical sag, and cable-shape-aware estimation remain future work.
 
 ## Connect MAVROS to a physical flight controller
 

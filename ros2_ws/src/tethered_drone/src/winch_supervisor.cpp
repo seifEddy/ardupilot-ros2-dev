@@ -162,9 +162,20 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     filter_type_ = filter_type_from_string(filter_type);
     station_odometry_topic_ = this->declare_parameter<std::string>(
         "station_odometry_topic", "", filter_descriptor);
+    odometry_velocity_enabled_ = this->declare_parameter<bool>(
+        "odometry_velocity_enabled", false, filter_descriptor);
+    const auto station_imu_topic = this->declare_parameter<std::string>(
+        "station_imu.topic", "/gz/station/imu", filter_descriptor);
+    station_imu_frame_ = this->declare_parameter<std::string>(
+        "station_imu.frame", "station_imu", filter_descriptor);
+    station_imu_max_age_ = this->declare_parameter<double>(
+        "station_imu.max_age", 0.5, filter_descriptor);
+    if (station_imu_topic.empty() || station_imu_frame_.empty() ||
+        !std::isfinite(station_imu_max_age_) || station_imu_max_age_ <= 0)
+        throw std::invalid_argument("Invalid station IMU topic, frame or maximum age");
+    this->subscribe_to(station_imu_topic, station_imu_);
     this->configure_relative_ekf(tether);
-    // The predictor owns the station state and command subscriptions.
-    // Measured station velocity supplies feed-forward and the EKF velocity observation.
+    // Optional legacy odometry/preview path; an empty topic creates no car subscriptions.
     car_predictor_ = std::make_unique<CarStatePredictor>(*this, station_odometry_topic_);
     car_preview_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(
         "/car/prediction_velocity", 1);
@@ -267,6 +278,8 @@ void WinchSupervisor::subscribe_to(const std::string &topic, Received<Message> &
 
 std::optional<geometry_msgs::msg::Vector3> WinchSupervisor::relative_velocity() const
 {
+    if (!odometry_velocity_enabled_)
+        return std::nullopt;
     const auto fresh = [this](const Received<nav_msgs::msg::Odometry> &sample)
     {
         if (!sample.message)
@@ -356,7 +369,7 @@ void WinchSupervisor::control_winch()
     const double state_age = (time - selected_state_time_).seconds();
     if (!this->get_parameter("winch.enabled").as_bool() || !this->guided_and_armed() ||
         !fresh(tether_.tension) || !fresh(tether_.payout_rate) || !fresh(motor_saturated_) ||
-        !position || !velocity || state_age < 0 || state_age > 0.25 ||
+        !position || state_age < 0 || state_age > 0.25 ||
         !std::isfinite(tether_.tension.message->data) ||
         !std::isfinite(tether_.payout_rate.message->data))
     {
@@ -380,8 +393,9 @@ void WinchSupervisor::control_winch()
     // Consume each tension sample once. Keep the rate-command lease alive between samples.
     if (last_winch_tension_ != tether_.tension.message)
     {
-        const double radial_rate = (position->x * velocity->x + position->y * velocity->y +
-            position->z * velocity->z) / range;
+        // RAW without odometry has no relative velocity: keep tension PI, omit radial feed-forward.
+        const double radial_rate = velocity ? (position->x * velocity->x + position->y * velocity->y +
+            position->z * velocity->z) / range : 0.0;
         winch_controller_.update(this->winch_parameters(), tether_.tension.message->data,
             radial_rate, tether_.payout_rate.message->data, motor_saturated_.message->data, dt);
         last_winch_time_ = time;
@@ -445,7 +459,7 @@ bool WinchSupervisor::publish_local_velocity(const geometry_msgs::msg::Vector3 &
         return false;
     }
     PositionTarget setpoint;
-    // Default to zero yaw rate, including fixed stations or unavailable car orientation.
+    // Hold zero yaw rate if the station IMU heading is unavailable.
     setpoint.type_mask =
         (ignore_acceleration_and_yaw |
          PositionTarget::IGNORE_PX |
@@ -468,7 +482,7 @@ bool WinchSupervisor::publish_local_velocity(const geometry_msgs::msg::Vector3 &
         rotation.normalize();
         return tf2::getYaw(rotation);
     };
-    const auto &station = car_predictor_->odometry();
+    const auto &station = station_imu_;
     const auto &aircraft = quad_.odometry;
     const auto time = this->now();
     const auto fresh = [&time](const auto &sample)
@@ -478,24 +492,37 @@ bool WinchSupervisor::publish_local_velocity(const geometry_msgs::msg::Vector3 &
     };
     std::optional<YawController::Output> yaw_control;
     double reference = 0.0, measurement = 0.0;
-    if (this->get_parameter("yaw.enabled").as_bool() && !station_odometry_topic_.empty() &&
-        fresh(station) && fresh(aircraft) && this->guided_and_armed() &&
+    const bool feedforward_enabled = this->get_parameter("yaw.rate_feedforward").as_bool();
+    bool station_valid = station.message && station.message->header.stamp.sec >= 0 &&
+        station.message->header.stamp.nanosec < 1000000000;
+    if (station_valid)
+    {
+        const auto &sample = *station.message;
+        const auto stamp = rclcpp::Time(sample.header.stamp, RCL_ROS_TIME);
+        const double age = (time - stamp).seconds();
+        const double receipt_age = (time - station.received_at).seconds();
+        station_valid = stamp.nanoseconds() > 0 && age >= 0 && age <= station_imu_max_age_ &&
+            receipt_age >= 0 && receipt_age <= station_imu_max_age_ && sample.header.frame_id == station_imu_frame_ &&
+            std::isfinite(sample.orientation_covariance[0]) && sample.orientation_covariance[0] >= 0 &&
+            (!feedforward_enabled || (std::isfinite(sample.angular_velocity.z) &&
+                std::isfinite(sample.angular_velocity_covariance[0]) && sample.angular_velocity_covariance[0] >= 0));
+    }
+    if (this->get_parameter("yaw.enabled").as_bool() && station_valid &&
+        fresh(aircraft) && this->guided_and_armed() &&
         local_setpoint_pub_->get_subscription_count() > 0)
     {
-        const auto car_heading = heading(station.message->pose.pose.orientation);
+        const auto station_heading = heading(station.message->orientation);
         const auto quad_heading = heading(aircraft.message->pose.pose.orientation);
-        if (car_heading && quad_heading)
+        if (station_heading && quad_heading)
         {
-            reference = *car_heading;
+            reference = *station_heading;
             measurement = *quad_heading;
-            // The car model is planar: body angular Z approximates heading rate.
-            const double car_rate = station.message->twist.twist.angular.z;
-            const bool feedforward_enabled = this->get_parameter("yaw.rate_feedforward").as_bool();
-            if (feedforward_enabled != yaw_rate_feedforward_ ||
-                (feedforward_enabled && !std::isfinite(car_rate)))
+            // The station stays approximately level: IMU body Z approximates heading rate.
+            const double station_rate = station.message->angular_velocity.z;
+            if (feedforward_enabled != yaw_rate_feedforward_)
                 this->reset_yaw();
             yaw_rate_feedforward_ = feedforward_enabled;
-            const double feedforward = feedforward_enabled && std::isfinite(car_rate) ? car_rate : 0.0;
+            const double feedforward = feedforward_enabled ? station_rate : 0.0;
             double dt = last_yaw_time_ ? (time - *last_yaw_time_).seconds() : 0.0;
             if (dt < 0 || dt > 0.5)
             {

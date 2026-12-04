@@ -90,6 +90,9 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_relative_state_estimator test/test_relative_state_estimator.py
     TIMEOUT 45
     ENV "RELATIVE_EKF_NODE=$<TARGET_FILE:tethered_drone_node>" "PYTHONNOUSERSITE=1")
+  ament_add_pytest_test(test_station_imu test/test_station_imu.py
+    TIMEOUT 45
+    ENV "RELATIVE_EKF_NODE=$<TARGET_FILE:tethered_drone_node>" "PYTHONNOUSERSITE=1")
 endif()
 
 ament_package()

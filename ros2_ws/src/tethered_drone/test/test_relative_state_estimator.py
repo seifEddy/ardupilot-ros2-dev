@@ -59,6 +59,7 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type, use_i
                  "-r", "__node:=controller", "-p", "filter_type:=" + filter_type,
                  "-p", "mavros_namespace:=" + mavros, "-p", "tether_namespace:=" + prefix,
                  "-p", "station_odometry_topic:=/feedback_test/car",
+                 "-p", "odometry_velocity_enabled:=true",
                  "-p", "station_velocity_feedforward:=false", "-p", "car_prediction.enabled:=false",
                  "-p", "winch.enabled:=false", "-p", "yaw.enabled:=false",
                  "-p", "target_altitude_z:=15.0",
