@@ -4,6 +4,7 @@
 #include <random>
 
 #include "tethered_drone/relative_state_ekf.hpp"
+#include "tethered_drone/imu_acceleration.hpp"
 
 namespace
 {
@@ -382,4 +383,83 @@ TEST(RelativeEkf, StationaryNoisyOverheadReplayRetainsAccuracyAndAcceptsPoleCros
     EXPECT_LT(std::sqrt(error/900),.2);
     EXPECT_LT(error,.1*raw_error);
     expect_covariance(filter);
+}
+
+TEST(RelativeEkf, AccelerationInputIntegratesPositionVelocityAndContinuousNoise)
+{
+    Ekf filter;
+    auto initial = state();
+    initial.tail<3>() = Ekf::Vec3{1, -2, 0.5};
+    const auto prior = coupled_covariance();
+    ASSERT_TRUE(filter.initialize(initial, prior));
+    Ekf::Acceleration input;
+    input.value = {2, -1, 0.25};
+    input.spectral_density << 0.3, 0.1, 0, 0.1, 0.2, 0, 0, 0, 0.4;
+    const double dt = 0.2;
+    ASSERT_TRUE(filter.predict(dt, input));
+    EXPECT_TRUE(filter.state().head<3>().isApprox(
+        initial.head<3>() + dt * initial.tail<3>() + 0.5 * dt * dt * input.value, 1e-12));
+    EXPECT_TRUE(filter.state().tail<3>().isApprox(initial.tail<3>() + dt * input.value, 1e-12));
+    const Ekf::Mat3 density = filter.parameters().acceleration_spectral_density.asDiagonal().toDenseMatrix() +
+        input.spectral_density;
+    EXPECT_TRUE((filter.process_covariance().topLeftCorner<3, 3>().isApprox(dt*dt*dt/3 * density, 1e-12)));
+    EXPECT_TRUE((filter.process_covariance().topRightCorner<3, 3>().isApprox(dt*dt/2 * density, 1e-12)));
+    EXPECT_TRUE((filter.process_covariance().bottomRightCorner<3, 3>().isApprox(dt * density, 1e-12)));
+    expect_covariance(filter);
+    Ekf split;
+    ASSERT_TRUE(split.initialize(initial, prior));
+    ASSERT_TRUE(split.predict(0.07, input));
+    ASSERT_TRUE(split.predict(0.13, input));
+    EXPECT_TRUE(split.state().isApprox(filter.state(), 1e-12));
+    EXPECT_TRUE(split.covariance().isApprox(filter.covariance(), 1e-12));
+    ASSERT_TRUE(split.predict(0, input));
+    EXPECT_TRUE(split.state().isApprox(filter.state(), 1e-12));
+}
+
+TEST(RelativeEkf, RejectsInvalidAccelerationWithoutChangingState)
+{
+    Ekf filter;
+    ASSERT_TRUE(filter.initialize(state(), coupled_covariance()));
+    const auto prior = filter.state();
+    const auto covariance = filter.covariance();
+    Ekf::Acceleration input;
+    input.value(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(filter.predict(0.1, input));
+    input.value.setZero(); input.spectral_density(0, 0) = -0.1;
+    EXPECT_FALSE(filter.predict(0.1, input));
+    input.spectral_density.setIdentity(); input.spectral_density(0, 1) = .2;
+    EXPECT_FALSE(filter.predict(0.1, input));
+    EXPECT_TRUE(filter.state().isApprox(prior));
+    EXPECT_TRUE(filter.covariance().isApprox(covariance));
+    EXPECT_FALSE(filter.prediction_error().empty());
+}
+
+TEST(ImuAcceleration, GravityCompensationWorksWhenLevelAndTilted)
+{
+    ImuAcceleration::Parameters p;
+    p.bias = {0.01, -0.02, 0.03};
+    for (const auto &rotation : {Eigen::Quaterniond::Identity(),
+        Eigen::Quaterniond(Eigen::AngleAxisd(.4, Ekf::Vec3::UnitX()) * Eigen::AngleAxisd(.7, Ekf::Vec3::UnitY()))})
+    {
+        const Ekf::Vec3 force = rotation.conjugate() * Ekf::Vec3{0, 0, p.gravity} + p.bias;
+        const auto result = ImuAcceleration::transform(force, rotation, Ekf::Vec3::Zero(), Ekf::Vec3::Zero(), p);
+        ASSERT_TRUE(result);
+        EXPECT_LT(result->value.norm(), 1e-12);
+    }
+}
+
+TEST(ImuAcceleration, RotatesAccelerationNoiseAndCorrectsAttachmentMotion)
+{
+    ImuAcceleration::Parameters p;
+    p.noise_density = {0.1, 0.3, 0.2};
+    const Eigen::Quaterniond yaw(Eigen::AngleAxisd(.25 * std::acos(-1.0), Ekf::Vec3::UnitZ()));
+    const auto result = ImuAcceleration::transform({1, 0, p.gravity}, yaw, {0, 0, 2}, {0, 0, 3}, p);
+    ASSERT_TRUE(result);
+    EXPECT_TRUE(result->value.isApprox(yaw * Ekf::Vec3{1.32, -.24, 0}, 1e-12));
+    EXPECT_NEAR(result->spectral_density(0, 0), .05, 1e-12);
+    EXPECT_NEAR(result->spectral_density(0, 1), -.04, 1e-12);
+    EXPECT_NEAR(result->spectral_density(1, 1), .05, 1e-12);
+    EXPECT_NEAR(result->spectral_density(2, 2), .04, 1e-12);
+    EXPECT_FALSE(ImuAcceleration::transform({0, 0, p.gravity}, Eigen::Quaterniond(0,0,0,0),
+        Ekf::Vec3::Zero(), Ekf::Vec3::Zero(), p));
 }

@@ -21,7 +21,14 @@ class RelativeStateEkf
         using StateJacobian = Covariance;
         using ObservationJacobian = Eigen::Matrix<double, 3, 6>;
         using Gain = Eigen::Matrix<double, 6, 3>;
+        using ControlMatrix = Eigen::Matrix<double, 6, 3>;
         using BearingBasis = Eigen::Matrix<double, 2, 3>;
+
+        struct Acceleration
+        {
+            Vec3 value{Vec3::Zero()}; // Relative attachment acceleration, world ENU, m/s^2.
+            Mat3 spectral_density{Mat3::Zero()}; // Continuous acceleration noise, m^2/s^3.
+        };
 
         struct Parameters
         {
@@ -90,6 +97,7 @@ class RelativeStateEkf
             prediction_error_.clear();
             x.setZero();
             F.setIdentity();
+            G.setZero();
             Q.setZero();
             P.setZero();
             tether_diagnostics_ = {};
@@ -158,7 +166,7 @@ class RelativeStateEkf
             return true;
         }
 
-        bool predict(double dt)
+        bool predict(double dt, const Acceleration &acceleration)
         {
             prediction_error_.clear();
             if (!initialized_ || !std::isfinite(dt) || dt < 0)
@@ -167,7 +175,22 @@ class RelativeStateEkf
                     "prediction dt must be finite and nonnegative; dt=" + std::to_string(dt) + " s";
                 return false;
             }
-            const Mat3 Qa = parameters_.acceleration_spectral_density.asDiagonal();
+            const auto &density = acceleration.spectral_density;
+            if (!acceleration.value.allFinite() || !density.allFinite() ||
+                !density.isApprox(density.transpose(), 1e-10))
+            {
+                prediction_error_ = "acceleration or noise density is non-finite, or noise density is asymmetric";
+                return false;
+            }
+            const Eigen::LDLT<Mat3> decomposition(density);
+            if (decomposition.info() != Eigen::Success ||
+                decomposition.vectorD().minCoeff() < -1e-12 * std::max(1.0, density.norm()))
+            {
+                prediction_error_ = "acceleration must be finite and its noise density symmetric positive semidefinite";
+                return false;
+            }
+            // Configured model uncertainty remains additive to independent IMU noise.
+            const Mat3 Qa = parameters_.acceleration_spectral_density.asDiagonal().toDenseMatrix() + density;
             StateJacobian transition = StateJacobian::Identity();
             transition.topRightCorner<3, 3>() = dt * Mat3::Identity();
             Covariance process = Covariance::Zero();
@@ -175,7 +198,11 @@ class RelativeStateEkf
             process.topRightCorner<3, 3>() = (dt * dt / 2.0) * Qa;
             process.bottomLeftCorner<3, 3>() = process.topRightCorner<3, 3>();
             process.bottomRightCorner<3, 3>() = dt * Qa;
-            const State candidate = transition * x;
+            ControlMatrix control = ControlMatrix::Zero();
+            control.topRows<3>() = (0.5 * dt * dt) * Mat3::Identity();
+            control.bottomRows<3>() = dt * Mat3::Identity();
+            State candidate = transition * x;
+            if (!acceleration.value.isZero(0)) candidate += control * acceleration.value;
             Covariance covariance = transition * P * transition.transpose() + process;
             covariance = (0.5 * (covariance + covariance.transpose())).eval();
             if (!candidate.allFinite() || !positive_covariance(covariance))
@@ -187,9 +214,12 @@ class RelativeStateEkf
             x = candidate;
             P = covariance;
             F = transition;
+            G = control;
             Q = process;
             return true;
         }
+
+        bool predict(double dt) { return predict(dt, Acceleration{}); }
 
         const std::string &prediction_error() const { return prediction_error_; }
 
@@ -331,6 +361,7 @@ class RelativeStateEkf
         const State &state() const { return x; }
         const Covariance &covariance() const { return P; }
         const StateJacobian &transition() const { return F; }
+        const ControlMatrix &control_matrix() const { return G; }
         const Covariance &process_covariance() const { return Q; }
         const Parameters &parameters() const { return parameters_; }
         const Diagnostics &tether_diagnostics() const { return tether_diagnostics_; }
@@ -427,6 +458,7 @@ class RelativeStateEkf
         bool initialized_{false};
         State x{State::Zero()};
         StateJacobian F{StateJacobian::Identity()};
+        ControlMatrix G{ControlMatrix::Zero()};
         Covariance Q{Covariance::Zero()}, P{Covariance::Zero()};
         Diagnostics tether_diagnostics_, velocity_diagnostics_;
 };

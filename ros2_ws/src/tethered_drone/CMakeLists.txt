@@ -49,6 +49,7 @@ add_executable(tethered_drone_node
   src/tethered_drone_node.cpp
   src/winch_supervisor.cpp
   src/relative_state_estimator.cpp
+  src/imu_prediction.cpp
 )
 
 target_include_directories(tethered_drone_node PUBLIC
@@ -65,6 +66,7 @@ ament_target_dependencies(tethered_drone_node
   geometry_msgs
   mavros_msgs
   nav_msgs
+  sensor_msgs
   std_msgs)
 
 target_link_libraries(tethered_drone_node Eigen3::Eigen)

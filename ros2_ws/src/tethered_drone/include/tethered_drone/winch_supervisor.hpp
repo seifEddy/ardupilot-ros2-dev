@@ -2,6 +2,7 @@
 
 #include <array>
 #include <chrono>
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -11,6 +12,7 @@
 #include "tethered_drone/car_state_predictor.hpp"
 #include "tethered_drone/filter.hpp"
 #include "tethered_drone/relative_state_ekf.hpp"
+#include "tethered_drone/imu_acceleration.hpp"
 #include "tethered_drone/pid.hpp"
 #include "tethered_drone/winch_controller.hpp"
 #include "tethered_drone/yaw_controller.hpp"
@@ -27,6 +29,7 @@
 #include <mavros_msgs/srv/command_tol.hpp>
 #include <mavros_msgs/srv/set_mode.hpp>
 #include <nav_msgs/msg/odometry.hpp>
+#include <sensor_msgs/msg/imu.hpp>
 #include <std_msgs/msg/float64.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
@@ -155,6 +158,28 @@ class WinchSupervisor : public rclcpp::Node
         };
         std::map<std::string, EkfLog> ekf_logs_;
         rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ekf_invalid_reason_pub_;
+        struct AccelerationInput
+        {
+            rclcpp::Time time;
+            std::optional<RelativeStateEkf::Acceleration> acceleration;
+        };
+        void configure_imu_prediction(const std::string &tether);
+        void prepare_imu_inputs();
+        bool predict_relative_ekf(RelativeStateEkf &filter,
+            const rclcpp::Time &from, const rclcpp::Time &to) const;
+        std::optional<RelativeStateEkf::Acceleration> acceleration_at(const rclcpp::Time &time) const;
+        bool imu_enabled_{false};
+        std::string imu_body_frame_;
+        ImuAcceleration::Parameters imu_parameters_;
+        double imu_max_age_{0.15}, imu_max_attitude_skew_{0.1}, imu_angular_acceleration_tau_{0.05};
+        std::deque<Received<sensor_msgs::msg::Imu>> imu_samples_;
+        std::deque<Received<nav_msgs::msg::Odometry>> imu_attitudes_;
+        std::deque<AccelerationInput> acceleration_inputs_;
+        std::optional<rclcpp::Time> last_imu_time_;
+        RelativeStateEkf::Vec3 last_imu_rate_{RelativeStateEkf::Vec3::Zero()};
+        RelativeStateEkf::Vec3 imu_angular_acceleration_{RelativeStateEkf::Vec3::Zero()};
+        rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr imu_acceleration_pub_;
+        rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr imu_valid_pub_;
         RelativeStateEkf relative_ekf_;
         double ekf_max_input_skew_{0.05}, ekf_max_measurement_age_{0.5};
         std::optional<rclcpp::Time> ekf_time_, last_ekf_tick_, last_ekf_tether_time_;

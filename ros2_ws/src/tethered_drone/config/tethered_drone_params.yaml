@@ -5,6 +5,17 @@ controller:
     filter_type: "EKF"
     # EKF uses projected bearing residuals; RAW directly converts range/angles.
     relative_ekf:
+      imu:
+        enabled: true
+        topic: "" # Empty: <mavros_namespace>/imu/data_raw; requires FLU body-frame specific force.
+        body_frame: "base_link" # Must match the IMU frame and odometry child_frame_id.
+        bias: [0.0, 0.0, 0.0] # Calibrated FLU accelerometer bias [m/s^2]; not estimated.
+        noise_density: [0.2, 0.2, 0.2] # m/s^2/sqrt(Hz); additional continuous IMU noise.
+        attachment_offset: [-0.08, 0.0, -0.06] # IMU -> attachment, FLU body metres.
+        gravity: 9.80665 # ENU gravity is [0, 0, -gravity]. Station acceleration is zero.
+        max_age: 0.15 # s; expired inputs revert to constant-velocity prediction.
+        max_attitude_skew: 0.1 # s; acquisition-time association with UAV odometry attitude.
+        angular_acceleration_tau: 0.05 # s; filter gyro finite differences for the lever arm.
       acceleration_spectral_density: [0.5, 0.5, 0.25] # m^2/s^3
       tether_std: [0.15, 0.08, 0.08] # range [m], azimuth [rad], elevation [rad]
       velocity_std: [0.8, 0.8, 0.2] # m/s; effective uncertainty incl. noisy car state/timing

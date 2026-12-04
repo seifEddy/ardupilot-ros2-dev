@@ -173,7 +173,17 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     this->subscribe_to(mavros + "/state", quad_.state);
     this->subscribe_to(mavros + "/extended_state", quad_.extended_state);
     this->subscribe_to(mavros + "/estimator_status", quad_.estimator_status);
-    this->subscribe_to(mavros + "/local_position/odom", quad_.odometry);
+    subscriptions_.push_back(this->create_subscription<nav_msgs::msg::Odometry>(
+        mavros + "/local_position/odom", rclcpp::SensorDataQoS(),
+        [this](nav_msgs::msg::Odometry::ConstSharedPtr message)
+        {
+            quad_.odometry = {message, this->now()};
+            if (imu_enabled_)
+            {
+                imu_attitudes_.push_back(quad_.odometry);
+                while (imu_attitudes_.size() > 512) imu_attitudes_.pop_front();
+            }
+        }));
     this->subscribe_to(mavros + "/local_position/velocity_local", quad_.local_velocity);
     this->subscribe_to(mavros + "/global_position/rel_alt", quad_.relative_altitude);
 

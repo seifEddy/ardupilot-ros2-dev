@@ -40,6 +40,7 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
         throw std::invalid_argument("Invalid relative EKF parameters");
     if (filter_type_ != FilterType::EKF)
         return;
+    this->configure_imu_prediction(tether);
     ekf_invalid_reason_pub_ = this->create_publisher<std_msgs::msg::String>(tether + "/ekf/invalid_reason", 1);
     ekf_valid_pub_ = this->create_publisher<std_msgs::msg::Bool>(tether + "/ekf/valid", 1);
     ekf_position_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/ekf/relative_position", 1);
@@ -92,6 +93,8 @@ void WinchSupervisor::publish_relative_ekf()
             "previous=" + std::to_string(last_ekf_tick_->seconds()) + " s, now=" + std::to_string(now.seconds()) + " s");
         relative_ekf_.reset();
         ekf_time_.reset();
+        imu_samples_.clear(); imu_attitudes_.clear(); acceleration_inputs_.clear();
+        last_imu_time_.reset(); imu_angular_acceleration_.setZero();
         last_ekf_tether_time_.reset();
         last_ekf_range_.reset(); last_ekf_azimuth_.reset(); last_ekf_elevation_.reset();
         last_ekf_quad_.reset(); last_ekf_station_.reset();
@@ -101,6 +104,7 @@ void WinchSupervisor::publish_relative_ekf()
     else
         report_relative_ekf("clock", "");
     last_ekf_tick_ = now;
+    this->prepare_imu_inputs();
     // Check each channel separately so simultaneous missing/stale causes remain visible.
     const auto inspect = [this, &now](const std::string &name, const auto &sample)
     {
@@ -251,7 +255,7 @@ void WinchSupervisor::publish_relative_ekf()
             }
             continue;
         }
-        if (!relative_ekf_.predict((event.time - *ekf_time_).seconds()))
+        if (!predict_relative_ekf(relative_ekf_, *ekf_time_, event.time))
         {
             report_relative_ekf("prediction", "failed; resetting filter", relative_ekf_.prediction_error());
             relative_ekf_.reset();
@@ -300,7 +304,7 @@ void WinchSupervisor::publish_relative_ekf()
         invalid_detail = "age=" + std::to_string((now - *last_ekf_tether_time_).seconds()) +
             " s > limit=" + std::to_string(ekf_max_measurement_age_) + " s";
     }
-    else if (!current.predict((now - *ekf_time_).seconds()))
+    else if (!predict_relative_ekf(current, *ekf_time_, now))
     {
         invalid_code = "output prediction failed";
         invalid_detail = current.prediction_error();
