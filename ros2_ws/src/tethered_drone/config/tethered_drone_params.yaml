@@ -63,7 +63,7 @@ controller:
     pid:
       x:
         kp: 0.6
-        ki: 0.004
+        ki: 0.001
         kd: 0.15
         min_velocity: -5.0
         max_velocity: 5.0
@@ -71,7 +71,7 @@ controller:
         derivative_tau: 0.25
       y:
         kp: 0.6
-        ki: 0.002
+        ki: 0.001
         kd: 0.15
         min_velocity: -5.0
         max_velocity: 5.0
