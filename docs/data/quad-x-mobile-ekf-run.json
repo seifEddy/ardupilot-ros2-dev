@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-07",
+  "duration_sim_seconds": 90,
+  "gazebo_seed": 47,
+  "world": "quad_x_tether_car",
+  "feedback": "EKF",
+  "heading_reference": "/car/ground_truth (temporary; not station-heading estimation)",
+  "station_state_input": "/car/ground_truth",
+  "car_commands": "scripted /car/cmd_vel: hover, forward, reverse, gentle left/right turns, return, settle",
+  "target_relative_xyz_m": [
+    0,
+    0,
+    10
+  ],
+  "sample_count": 900,
+  "evaluation_window_sim_s": [
+    18,
+    84
+  ],
+  "ekf_valid_fraction": 1.0,
+  "position_estimation_rmse_xyz_m": [
+    0.035910313320736104,
+    0.03259179453533656,
+    0.015421467999194938
+  ],
+  "true_tracking_rmse_xyz_m": [
+    0.053389566212559574,
+    0.028923195030676287,
+    0.05224350941577722
+  ],
+  "heading_rmse_deg": 1.8383914137391901,
+  "curve_alignment": "truth interpolated to ROS receipt times; state vectors have no acquisition stamps",
+  "rendering": "software rendering; onboard camera sensors removed only in temporary test overlay; physics/control source unchanged",
+  "tether_plugin_std": [
+    0.04,
+    0.02,
+    0.02
+  ],
+  "ekf_tether_std": [
+    0.1,
+    0.04,
+    0.04
+  ],
+  "ekf_velocity_std": [
+    0.1,
+    0.1,
+    0.1
+  ],
+  "limitations": "One simulation demonstration, not hardware validation or a statistically independent tuning comparison.",
+  "media_note": "These data and tracking curves describe the original 90-second run. The cinematic video, GIF and hover still are from a separate demonstration; see quad-x-cinematic-media.json."
+}
