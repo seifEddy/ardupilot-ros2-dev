@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-07",
+  "world": "quad_x_tether_car",
+  "gazebo_seed": 48,
+  "video_duration_seconds": 65.84,
+  "video_fps": 25,
+  "gif_playback_speed": 1.5,
+  "target_relative_xyz_m": [
+    0,
+    0,
+    10
+  ],
+  "station_state_and_heading_reference": "/car/ground_truth (temporary)",
+  "camera": "Smooth car-tracked scene-camera orbit, aircraft close-up, downward transition to winch/car pass, and closing wide view. Quintic easing between camera waypoints.",
+  "capture": "Native render-camera RGB frames, excluding desktop, window chrome and Qt notifications.",
+  "privacy_checks": "Visual review, OCR on 66 frames sampled at 1 Hz, embedded metadata inspection and identifying-string scan; no identifying text found.",
+  "chart_note": "The tracking figure and quad-x-mobile-ekf-run data belong to a separate earlier 90-second demonstration, not this cinematic recording.",
+  "rendering": "Software rendering; onboard camera sensors disabled only in temporary recording overlay; controller and physics source unchanged."
+}

@@ -37,9 +37,17 @@ Other worlds are `quad_x_tether` (fixed station), `quad_x` (free flight) and `ir
 
 The roof-mounted winch and compliant tether move with the car. The controller follows the station while the EKF estimates the fairlead-to-UAV attachment position and velocity.
 
-![Moving tethered Quad X simulation](docs/videos/quad-x-tethered-sim-car.gif)
+The cinematic recording follows a 10 m fairlead-relative target through forward/reverse motion and gentle turns. Its camera moves around the actual Gazebo scene, from a wide view to aircraft and station close-ups. The curves below showcase a separate 90-second run; both demonstrations use ground-truth car state and heading.
 
-![Aircraft and tether telemetry](docs/images/cdem_thethered_plots.png)
+![Quad X hovering above the moving winch station](docs/images/quad-x-mobile-hover.png)
+
+![Moving tethered Quad X simulation, 1.5x playback](docs/videos/quad-x-tethered-sim-car.gif)
+
+[Watch the cinematic scene video (MP4)](docs/videos/quad-x-mobile-ekf-demo.mp4). The GIF plays at 1.5× speed.
+
+![Measured, estimated and ground-truth relative positions and heading](docs/images/quad-x-mobile-ekf-tracking.png)
+
+[Run data and conditions](docs/data/quad-x-mobile-ekf-run.json) · [Telemetry CSV](docs/data/quad-x-mobile-ekf-run.csv)
 
 <a id="tethered-quad-x"></a>
 
