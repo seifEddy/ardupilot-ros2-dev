@@ -24,7 +24,11 @@ def generate_launch_description():
         "tgt_system": ("1", "Vehicle MAVLink system ID"),
         "tgt_component": ("1", "Vehicle MAVLink autopilot component ID"),
         "stream_id": ("0", "MAVLink stream group: 0=all, 6=position, 10=extra1"),
-        "stream_rate": ("10", "Requested telemetry rate in Hz, integer 1..100"),
+        # At 10 Hz, latest UAV/car receipts could exceed the EKF's 50 ms skew limit.
+        # Requesting 50 Hz reduced skipped velocity corrections in the SITL check.
+        # TODO: request only the EKF's required state messages at higher rates,
+        # rather than increasing every stream group (stream_id=0).
+        "stream_rate": ("50", "Requested telemetry rate in Hz, integer 1..100"),
         "use_sim_time": ("true", "Use Gazebo /clock in MAVROS and the requester"),
         "bridge_clock": ("true", "Start a clock bridge; disable if one already exists"),
         "gz_clock_topic": ("/clock", "Gazebo clock topic, possibly /world/<name>/clock"),
