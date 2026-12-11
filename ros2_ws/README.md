@@ -77,6 +77,38 @@ Plot `/gz/tether/relative_position`, `/gz/tether/relative_position_corrected`, a
 
 Yaw diagnostics are under `/gz/tether/yaw/`; car ground truth is `/car/ground_truth`. The [main README](../README.md#moving-station) presents the recorded moving-station demonstration. More model notes are in the [Gazebo guides](../ardupilot_ws/README.md).
 
+## MAVROS telemetry timing
+
+MAVROS startup requests telemetry at 50 Hz by default (`stream_rate:=50`). At
+10 Hz, the 100 ms UAV sample interval could make its latest receipt differ from
+car odometry by more than the EKF's 50 ms pairing limit, skipping velocity
+corrections. Increasing the rate resolved the observed timing issue; it does not
+remove aircraft response lag. The current request uses all stream groups
+(`stream_id:=0`). Follow-up work should request only the state messages consumed
+by the filter at higher rates, reducing unnecessary traffic and processing.
+
+## State uncertainty envelopes
+
+The EKF publishes relative position on `/gz/tether/ekf/relative_position` and
+relative velocity on `/gz/tether/ekf/relative_velocity` (`Vector3`, world ENU,
+aircraft attachment relative to fairlead). The existing
+`/gz/tether/relative_velocity_estimated` topic remains available.
+
+Under `/gz/tether/ekf/`, `position_std` and `velocity_std` publish
+`sigma_i = sqrt(P_ii)`, in metres and metres per second. The `envelope/position_lower`,
+`envelope/position_upper`, `envelope/velocity_lower` and `envelope/velocity_upper`
+topics publish `estimate +/- 2*sigma` for each axis. These are approximately 95%
+**marginal** intervals for a calibrated Gaussian estimate, not guaranteed error
+bounds or a joint confidence region. They use the same output prediction as the
+state and covariance, and stop updating when the estimate is invalid; check
+`/gz/tether/ekf/valid` when interpreting retained plots.
+
+Compare against `/gz/tether/ground_truth/relative_position` and
+`/gz/tether/ground_truth/relative_velocity`, which share the attachment points and
+world frame. MAVROS local position/velocity describe the aircraft's estimated
+state, not simulation truth or fairlead-relative state; overlaying them directly
+would mix reference points and, for velocity, omit station motion.
+
 ## Covariance heatmap
 
 `controller.launch.py` starts the covariance image node and `rqt_image_view`

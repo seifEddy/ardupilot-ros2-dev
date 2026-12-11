@@ -37,7 +37,7 @@ Other worlds are `quad_x_tether` (fixed station), `quad_x` (free flight) and `ir
 
 The roof-mounted winch and compliant tether move with the car. The controller follows the station while the EKF estimates the fairlead-to-UAV attachment position and velocity.
 
-The cinematic recording follows a 10 m fairlead-relative target through forward/reverse motion and gentle turns. Its camera moves around the actual Gazebo scene, from a wide view to aircraft and station close-ups. The curves below showcase a separate 90-second run; both demonstrations use ground-truth car state and heading.
+The cinematic recording follows a 10 m fairlead-relative target through forward/reverse motion and gentle turns. Its camera moves around the actual Gazebo scene, from a wide view to aircraft and station close-ups. The curves below show a separate hover and car-motion recording; both demonstrations use ground-truth car state and heading.
 
 ![Quad X hovering above the moving winch station](docs/images/quad-x-mobile-hover.png)
 
@@ -45,9 +45,11 @@ The cinematic recording follows a 10 m fairlead-relative target through forward/
 
 [Watch the cinematic scene video (MP4)](docs/videos/quad-x-mobile-ekf-demo.mp4). The GIF plays at 1.5× speed.
 
-![Measured, estimated and ground-truth relative positions and heading](docs/images/quad-x-mobile-ekf-tracking.png)
+![EKF relative position and velocity against ground truth, with lower and upper uncertainty envelopes](docs/images/quad-x-mobile-ekf-tracking.png)
 
-[Run data and conditions](docs/data/quad-x-mobile-ekf-run.json) · [Telemetry CSV](docs/data/quad-x-mobile-ekf-run.csv)
+The figure shows a fresh run of the current EKF configuration with verified 50 Hz MAVROS odometry, including lower/upper ±2σ envelopes for all six states. It includes 60 seconds of hover, forward/reverse motion and gentle turns, followed by 30 seconds of settling hover.
+
+[Run data and conditions](docs/data/quad-x-mobile-ekf-uncertainty-run.json) · [Telemetry CSV](docs/data/quad-x-mobile-ekf-uncertainty-run.csv)
 
 ## EKF covariance
 

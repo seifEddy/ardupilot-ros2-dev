@@ -1,0 +1,592 @@
+{
+  "date": "2026-12-11",
+  "world": "quad_x_tether_car",
+  "figure": "../images/quad-x-mobile-ekf-tracking.png",
+  "csv": "quad-x-mobile-ekf-uncertainty-run.csv",
+  "station_state_and_heading_reference": "/car/ground_truth",
+  "telemetry_request_rate_hz": 50,
+  "achieved_odometry_rate_hz_simulation_time": 50.000000000001066,
+  "source_commit": "8f724a0d118abb729b370ad384545c4f11bd3bf6",
+  "note": "Fresh simulation run using the current installed configuration: 50 Hz telemetry request and velocity_std [0.04, 0.04, 0.03].",
+  "state_order": [
+    "rx",
+    "ry",
+    "rz",
+    "vx",
+    "vy",
+    "vz"
+  ],
+  "coordinates": "World ENU; UAV tether attachment relative to station fairlead.",
+  "envelope": "estimate +/- 2 * sqrt(P_ii); per-component Gaussian marginal intervals, not a simultaneous confidence region.",
+  "recording_segments": [
+    {
+      "phase": "hover",
+      "simulation_start_s": 31.782,
+      "duration_s": 60
+    },
+    {
+      "phase": "forward",
+      "simulation_start_s": 91.782,
+      "duration_s": 12
+    },
+    {
+      "phase": "reverse",
+      "simulation_start_s": 103.782,
+      "duration_s": 12
+    },
+    {
+      "phase": "left turn",
+      "simulation_start_s": 115.782,
+      "duration_s": 8
+    },
+    {
+      "phase": "right turn",
+      "simulation_start_s": 123.786,
+      "duration_s": 8
+    },
+    {
+      "phase": "settle",
+      "simulation_start_s": 131.786,
+      "duration_s": 30
+    }
+  ],
+  "plot_duration_s": 130,
+  "alignment": "Truth interpolated to state receipt times using recorded /clock; nearest output covariance within 0.15 s; truth sample within 0.2 s. Unstamped state topics limit timing accuracy.",
+  "row_count": 10842,
+  "runtime_parameters": {
+    "relative_ekf.acceleration_spectral_density": [
+      0.5,
+      0.5,
+      0.5
+    ],
+    "relative_ekf.tether_std": [
+      0.1,
+      0.04,
+      0.04
+    ],
+    "relative_ekf.velocity_std": [
+      0.04,
+      0.04,
+      0.03
+    ],
+    "relative_ekf.bearing_noise_floor": 0.02,
+    "relative_ekf.pole_cos_threshold": 0.2,
+    "relative_ekf.initial_position_floor": 0.25,
+    "relative_ekf.initial_velocity_std": 1.0,
+    "station_odometry_topic": "/car/ground_truth",
+    "target_altitude_z": 10.0
+  },
+  "execution_conditions": "Fresh launch of installed current code; unmodified repository world/models/plugins; covariance viewer disabled; software headless rendering; isolated ROS domain 94 and Gazebo partition.",
+  "analysis": {
+    "timing": "Unstamped Vector3 signals aligned using bag receipt times and recorded /clock. Coverage is approximate; samples near truth gaps >0.2 s excluded.",
+    "phases": {
+      "hover": {
+        "position": {
+          "samples": 2319,
+          "rmse": [
+            0.002799065872544639,
+            0.004364331474429952,
+            0.00415161759001025
+          ],
+          "bias": [
+            -0.0012722459935781748,
+            0.00024001663936652184,
+            -0.00046465823436577907
+          ],
+          "mean_std": [
+            0.03514176042722842,
+            0.03518532915663188,
+            0.013526917048800978
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.08002050478788816,
+            0.12419959406604213,
+            0.30673593539017435
+          ]
+        },
+        "velocity": {
+          "samples": 2319,
+          "rmse": [
+            0.001174794506445824,
+            0.006752519732233303,
+            0.0021617251863169915
+          ],
+          "bias": [
+            6.526630291206637e-05,
+            -0.00021551206023610496,
+            -9.129880871955418e-05
+          ],
+          "mean_std": [
+            0.06980083439924509,
+            0.06980083460944143,
+            0.06420930968053222
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.01768932823797221,
+            0.11746051472644888,
+            0.03896665065373615
+          ]
+        }
+      },
+      "forward": {
+        "position": {
+          "samples": 503,
+          "rmse": [
+            0.006020773645677888,
+            0.0039030127769129905,
+            0.0027125535028616715
+          ],
+          "bias": [
+            0.005302569341172438,
+            0.0027730798667601835,
+            -0.0014890947575718486
+          ],
+          "mean_std": [
+            0.03489222231897242,
+            0.03490437320105868,
+            0.013361747205912843
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.17248967789883568,
+            0.1120666210783915,
+            0.2032132996780224
+          ]
+        },
+        "velocity": {
+          "samples": 503,
+          "rmse": [
+            0.006537719157791486,
+            0.009077391479744781,
+            0.0024294413324567293
+          ],
+          "bias": [
+            0.00019056943305341924,
+            0.0006760268732623363,
+            -0.00010244876689971161
+          ],
+          "mean_std": [
+            0.06945553608015693,
+            0.06945553612661935,
+            0.06418821258304526
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.0803077954647857,
+            0.15972226938123255,
+            0.04278381280932613
+          ]
+        }
+      },
+      "reverse": {
+        "position": {
+          "samples": 493,
+          "rmse": [
+            0.0033099474072946734,
+            0.00971393216421835,
+            0.0034325808556623584
+          ],
+          "bias": [
+            0.0012465725854447778,
+            -0.005629232102598065,
+            0.0017013746845211581
+          ],
+          "mean_std": [
+            0.03451283256063817,
+            0.03450656321707855,
+            0.0133452266238283
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.09631144676075244,
+            0.2787550093992553,
+            0.25946621216756416
+          ]
+        },
+        "velocity": {
+          "samples": 493,
+          "rmse": [
+            0.008799951633368277,
+            0.00870114741002443,
+            0.0029348653389333545
+          ],
+          "bias": [
+            -7.160769243968496e-05,
+            -0.00015678353946499475,
+            -9.642584142939639e-05
+          ],
+          "mean_std": [
+            0.07063017271202192,
+            0.07063017265950103,
+            0.0655948451415424
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.11239033449553211,
+            0.14801148123681784,
+            0.04546506882481296
+          ]
+        }
+      },
+      "left turn": {
+        "position": {
+          "samples": 337,
+          "rmse": [
+            0.0036208551014939956,
+            0.014144609438581007,
+            0.0031991313104526072
+          ],
+          "bias": [
+            0.0019479264340347986,
+            -0.013379718878792269,
+            0.00018221607687186756
+          ],
+          "mean_std": [
+            0.034920624834196064,
+            0.03489671985806156,
+            0.013431814743012005
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.10368852368105821,
+            0.4053047120879256,
+            0.23815054287422127
+          ]
+        },
+        "velocity": {
+          "samples": 337,
+          "rmse": [
+            0.009387566955666886,
+            0.009983965906979888,
+            0.0026767572810089285
+          ],
+          "bias": [
+            0.00010687594921574102,
+            0.00046656530524346077,
+            6.991884898144812e-05
+          ],
+          "mean_std": [
+            0.063970630901494,
+            0.06397063070805277,
+            0.05802653899225547
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.1414540815477733,
+            0.20472685475921512,
+            0.044258836857974215
+          ]
+        }
+      },
+      "right turn": {
+        "position": {
+          "samples": 330,
+          "rmse": [
+            0.003908017497597453,
+            0.006640562288124386,
+            0.0027774350230301806
+          ],
+          "bias": [
+            0.003850037673836494,
+            -0.003702848800857382,
+            0.0015449588835459798
+          ],
+          "mean_std": [
+            0.035338546734945304,
+            0.03534091546024064,
+            0.013736778412368818
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.11048930591205894,
+            0.18776693006336642,
+            0.2025830512611341
+          ]
+        },
+        "velocity": {
+          "samples": 330,
+          "rmse": [
+            0.002022425587416746,
+            0.008069469612655816,
+            0.002289997362719905
+          ],
+          "bias": [
+            0.00022217123503781122,
+            -0.00030514051672721985,
+            -0.00018862242212011292
+          ],
+          "mean_std": [
+            0.08155517991917156,
+            0.08155518008829787,
+            0.07707320910121719
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.03168922512693912,
+            0.12573696329712233,
+            0.03712825802782907
+          ]
+        }
+      },
+      "settle": {
+        "position": {
+          "samples": 1230,
+          "rmse": [
+            0.004611618063992979,
+            0.014879500569785164,
+            0.004472069444877639
+          ],
+          "bias": [
+            0.004373803211566909,
+            0.013257191628876617,
+            0.0005893091513020087
+          ],
+          "mean_std": [
+            0.03520254345478778,
+            0.03523135508341263,
+            0.013568262481310867
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.13045457482525574,
+            0.42420625668963996,
+            0.3297941562464157
+          ]
+        },
+        "velocity": {
+          "samples": 1230,
+          "rmse": [
+            0.004132926523636081,
+            0.00847039404526322,
+            0.002269180860600872
+          ],
+          "bias": [
+            0.0012423774029472461,
+            0.0002887111268535734,
+            -0.00016257209133426894
+          ],
+          "mean_std": [
+            0.07566376359037937,
+            0.0756637637545635,
+            0.07082235590984631
+          ],
+          "coverage_2sigma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalized_rms": [
+            0.06271397400447323,
+            0.14822873053961494,
+            0.03826578876955063
+          ]
+        }
+      }
+    },
+    "nis": {
+      "tether": {
+        "changed_samples": 3825,
+        "mean": 0.26266760614471835,
+        "fraction_above_99_percent_gate": 0.0,
+        "p95": 0.7888943829370291
+      },
+      "velocity": {
+        "changed_samples": 3672,
+        "mean": 0.006101892864224532,
+        "fraction_above_99_percent_gate": 0.0,
+        "p95": 0.023074527563301358
+      }
+    },
+    "availability": {
+      "hover": {
+        "valid_samples": 2528,
+        "fraction_valid": 1.0,
+        "tether_nis_changes": 1766,
+        "tether_max_change_gap_s": 0.06829754952016032,
+        "velocity_nis_changes": 1686,
+        "velocity_max_change_gap_s": 0.09819249935966923
+      },
+      "forward": {
+        "valid_samples": 503,
+        "fraction_valid": 1.0,
+        "tether_nis_changes": 357,
+        "tether_max_change_gap_s": 0.06641778760975114,
+        "velocity_nis_changes": 344,
+        "velocity_max_change_gap_s": 0.08798887452570625
+      },
+      "reverse": {
+        "valid_samples": 493,
+        "fraction_valid": 1.0,
+        "tether_nis_changes": 355,
+        "tether_max_change_gap_s": 0.06773803372784926,
+        "velocity_nis_changes": 344,
+        "velocity_max_change_gap_s": 0.09356719163476157
+      },
+      "left turn": {
+        "valid_samples": 337,
+        "fraction_valid": 1.0,
+        "tether_nis_changes": 233,
+        "tether_max_change_gap_s": 0.06647937422421535,
+        "velocity_nis_changes": 228,
+        "velocity_max_change_gap_s": 0.07701471155480988
+      },
+      "right turn": {
+        "valid_samples": 330,
+        "fraction_valid": 1.0,
+        "tether_nis_changes": 229,
+        "tether_max_change_gap_s": 0.06628494299272347,
+        "velocity_nis_changes": 220,
+        "velocity_max_change_gap_s": 0.08466464767155912
+      },
+      "settle": {
+        "valid_samples": 1230,
+        "fraction_valid": 1.0,
+        "tether_nis_changes": 885,
+        "tether_max_change_gap_s": 0.06933433022746271,
+        "velocity_nis_changes": 850,
+        "velocity_max_change_gap_s": 0.09670122994609187
+      }
+    },
+    "run": {
+      "date": "2026-12-11",
+      "source_commit": "8f724a0d118abb729b370ad384545c4f11bd3bf6",
+      "telemetry_request_rate_hz": 50,
+      "station_state_input": "/car/ground_truth",
+      "world": "quad_x_tether_car",
+      "run": "Fresh launch of installed current code; unmodified repository world/models/plugins; covariance viewer disabled; software headless rendering; isolated ROS domain 94 and Gazebo partition.",
+      "phases": [
+        {
+          "phase": "hover",
+          "start": 31.782,
+          "duration": 60,
+          "v": 0,
+          "w": 0
+        },
+        {
+          "phase": "forward",
+          "start": 91.782,
+          "duration": 12,
+          "v": 0.3,
+          "w": 0
+        },
+        {
+          "phase": "reverse",
+          "start": 103.782,
+          "duration": 12,
+          "v": -0.3,
+          "w": 0
+        },
+        {
+          "phase": "left turn",
+          "start": 115.782,
+          "duration": 8,
+          "v": 0.2,
+          "w": 0.15
+        },
+        {
+          "phase": "right turn",
+          "start": 123.786,
+          "duration": 8,
+          "v": 0.2,
+          "w": -0.15
+        },
+        {
+          "phase": "settle",
+          "start": 131.786,
+          "duration": 30,
+          "v": 0,
+          "w": 0
+        }
+      ],
+      "achieved_odometry_rate_hz": 50.000000000001066,
+      "runtime_parameters": {
+        "relative_ekf.acceleration_spectral_density": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "relative_ekf.tether_std": [
+          0.1,
+          0.04,
+          0.04
+        ],
+        "relative_ekf.velocity_std": [
+          0.04,
+          0.04,
+          0.03
+        ],
+        "relative_ekf.bearing_noise_floor": 0.02,
+        "relative_ekf.pole_cos_threshold": 0.2,
+        "relative_ekf.initial_position_floor": 0.25,
+        "relative_ekf.initial_velocity_std": 1.0,
+        "station_odometry_topic": "/car/ground_truth",
+        "target_altitude_z": 10.0
+      },
+      "success": true,
+      "end_simulation_time_s": 161.786
+    },
+    "velocity_timing_warnings": []
+  },
+  "source_recording_sha256": "a5f0a8e84fd0e5e429cdc75fe722120dcff1cfd3bf6c192661cd99642e8d3433",
+  "limitations": "Single continuous headless simulation, software rendering, covariance viewer disabled. First five hover seconds excluded from reported hover metrics but retained in figure. Does not depict the separate cinematic video. Proves this run only, not hardware performance.",
+  "observed_rates": {
+    "/mavros/local_position/odom": {
+      "samples": 6499,
+      "mean_rate_hz_simulation_time": 49.99461430747689,
+      "mean_rate_hz_wall_time": 11.987485345577618,
+      "mean_simulation_real_time_factor": 0.23977553405757235
+    },
+    "/gz/tether/ekf/relative_position": {
+      "samples": 5421,
+      "mean_rate_hz_simulation_time": 41.702893811506,
+      "mean_rate_hz_wall_time": 10.000095931406863,
+      "mean_simulation_real_time_factor": 0.23979381326884788
+    }
+  }
+}

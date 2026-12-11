@@ -44,6 +44,16 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     ekf_valid_pub_ = this->create_publisher<std_msgs::msg::Bool>(tether + "/ekf/valid", 1);
     ekf_position_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/ekf/relative_position", 1);
     ekf_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/relative_velocity_estimated", 1);
+    // Keep the original velocity topic for existing layouts and consumers.
+    ekf_relative_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/ekf/relative_velocity", 1);
+    const std::array<std::string, 2> states{"position", "velocity"};
+    for (std::size_t i = 0; i < states.size(); ++i)
+    {
+        const auto prefix = tether + "/ekf/";
+        ekf_std_pub_[i] = this->create_publisher<geometry_msgs::msg::Vector3>(prefix + states[i] + "_std", 1);
+        ekf_envelope_lower_pub_[i] = this->create_publisher<geometry_msgs::msg::Vector3>(prefix + "envelope/" + states[i] + "_lower", 1);
+        ekf_envelope_upper_pub_[i] = this->create_publisher<geometry_msgs::msg::Vector3>(prefix + "envelope/" + states[i] + "_upper", 1);
+    }
     ekf_tether_basis_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(tether + "/ekf/tether_basis", 1);
     ekf_covariance_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(tether + "/ekf/covariance", 1);
     const std::array<std::string, 2> sensors{"tether", "velocity"};
@@ -320,6 +330,21 @@ void WinchSupervisor::publish_relative_ekf()
         output.x = current.state()(3); output.y = current.state()(4); output.z = current.state()(5);
         ekf_velocity_ = output;
         ekf_velocity_pub_->publish(output);
+        ekf_relative_velocity_pub_->publish(output);
+        // Marginal 2-sigma bounds use the same predicted state and P as the output.
+        // These are per-component intervals, not a joint six-dimensional region.
+        for (int block = 0; block < 2; ++block)
+        {
+            geometry_msgs::msg::Vector3 deviation, lower, upper;
+            const auto sigma = current.covariance().diagonal().segment<3>(3 * block).array().sqrt().eval();
+            const auto mean = current.state().segment<3>(3 * block).eval();
+            deviation.x = sigma(0); deviation.y = sigma(1); deviation.z = sigma(2);
+            lower.x = mean(0) - 2 * sigma(0); lower.y = mean(1) - 2 * sigma(1); lower.z = mean(2) - 2 * sigma(2);
+            upper.x = mean(0) + 2 * sigma(0); upper.y = mean(1) + 2 * sigma(1); upper.z = mean(2) + 2 * sigma(2);
+            ekf_std_pub_[block]->publish(deviation);
+            ekf_envelope_lower_pub_[block]->publish(lower);
+            ekf_envelope_upper_pub_[block]->publish(upper);
+        }
         std_msgs::msg::Float64MultiArray covariance;
         covariance.layout.dim.resize(2);
         covariance.layout.dim[0].label = "rows: rx ry rz vx vy vz";
