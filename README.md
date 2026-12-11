@@ -49,6 +49,18 @@ The cinematic recording follows a 10 m fairlead-relative target through forward/
 
 [Run data and conditions](docs/data/quad-x-mobile-ekf-run.json) · [Telemetry CSV](docs/data/quad-x-mobile-ekf-run.csv)
 
+## EKF covariance
+
+The controller launch opens a live covariance heatmap and its image viewer by
+default. Set `plot_covariance:=false` to disable both. Rows and columns follow
+`[rx, ry, rz, vx, vy, vz]`, with EKF validity shown above the matrix.
+
+![EKF covariance heatmap with validity status](docs/images/ekf-covariance-heatmap.png)
+
+Example captured from recorded moving-station EKF data. The [snapshot values](docs/data/ekf-covariance-heatmap.json)
+are included for reference; colors show raw covariance, with mixed units across
+position, velocity and cross blocks.
+
 <a id="tethered-quad-x"></a>
 
 ## Fixed station

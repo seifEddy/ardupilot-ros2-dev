@@ -1,10 +1,11 @@
-"""Start station-relative aircraft PID and independent winch tension control."""
+"""Start station-relative control, winch tension control and covariance imaging."""
 
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -24,13 +25,29 @@ def start_controller(context):
         "winch.enabled": ParameterValue(
             LaunchConfiguration("winch_enabled"), value_type=bool),
     })
-    return [Node(
-        package="tethered_drone",
-        executable="tethered_drone_node",
-        name="controller",
-        output="screen",
-        parameters=parameters,
-    )]
+    return [
+        Node(
+            package="tethered_drone",
+            executable="tethered_drone_node",
+            name="controller",
+            output="screen",
+            parameters=parameters,
+        ),
+        Node(
+            package="tethered_drone",
+            executable="plot_ekf_covariance.py",
+            name="plot_ekf_covariance",
+            output="screen",
+            condition=IfCondition(LaunchConfiguration("plot_covariance")),
+        ),
+        Node(
+            package="rqt_image_view",
+            executable="rqt_image_view",
+            arguments=["/gz/tether/ekf/covariance_image"],
+            output="screen",
+            condition=IfCondition(LaunchConfiguration("plot_covariance")),
+        ),
+    ]
 
 
 def generate_launch_description():
@@ -44,5 +61,7 @@ def generate_launch_description():
         DeclareLaunchArgument("station_odometry_topic", default_value="/car/state",
                               description="Car state input; use /car/ground_truth for clean state or none for a fixed station"),
         DeclareLaunchArgument("winch_enabled", default_value="true"),
+        DeclareLaunchArgument("plot_covariance", default_value="true",
+                              description="Start the covariance heatmap and its rqt image viewer"),
         OpaqueFunction(function=start_controller),
     ])
