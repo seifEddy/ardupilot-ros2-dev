@@ -79,7 +79,10 @@ Yaw diagnostics are under `/gz/tether/yaw/`; car ground truth is `/car/ground_tr
 
 ## Covariance heatmap
 
-Run `ros2 run tethered_drone plot_ekf_covariance.py` to convert the existing
+`controller.launch.py` starts the covariance image node and `rqt_image_view`
+automatically, with the viewer selecting the covariance image topic. Disable both
+with `plot_covariance:=false` (default: true). To run the image node separately,
+use `ros2 run tethered_drone plot_ekf_covariance.py`. It converts the existing
 `/gz/tether/ekf/covariance` matrix into a labeled 720x720 RGB image on
 `/gz/tether/ekf/covariance_image`. View it with `ros2 run rqt_image_view rqt_image_view`
 and select that image topic. For a standalone Matplotlib window, add
@@ -93,6 +96,8 @@ positive: fixed symmetric range). The plot shows sample age and keeps the last
 matrix when input stops; the image timestamp is render time. `VALID: True/False`
 shows the last reported EKF validity, defaulting to false until a message arrives. The blocks have different physical units; this is not a correlation
 matrix.
+
+A [recorded example of the heatmap](../README.md#ekf-covariance) is shown in the main README.
 
 ## Other entry points
 
