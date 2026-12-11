@@ -77,6 +77,23 @@ Plot `/gz/tether/relative_position`, `/gz/tether/relative_position_corrected`, a
 
 Yaw diagnostics are under `/gz/tether/yaw/`; car ground truth is `/car/ground_truth`. The [main README](../README.md#moving-station) presents the recorded moving-station demonstration. More model notes are in the [Gazebo guides](../ardupilot_ws/README.md).
 
+## Covariance heatmap
+
+Run `ros2 run tethered_drone plot_ekf_covariance.py` to convert the existing
+`/gz/tether/ekf/covariance` matrix into a labeled 720x720 RGB image on
+`/gz/tether/ekf/covariance_image`. View it with `ros2 run rqt_image_view rqt_image_view`
+and select that image topic. For a standalone Matplotlib window, add
+`--ros-args -p show_window:=true` to the plotting node.
+
+Rows/columns follow `[rx, ry, rz, vx, vy, vz]`; cells show raw covariance values,
+with a `coolwarm` scale centred at zero. The numeric covariance topic remains
+available for PlotJuggler time traces. Startup parameters are `covariance_topic`,
+`image_topic`, `validity_topic` (default `/gz/tether/ekf/valid`), `refresh_rate` (default 10 Hz), and `color_limit` (zero: automatic;
+positive: fixed symmetric range). The plot shows sample age and keeps the last
+matrix when input stops; the image timestamp is render time. `VALID: True/False`
+shows the last reported EKF validity, defaulting to false until a message arrives. The blocks have different physical units; this is not a correlation
+matrix.
+
 ## Other entry points
 
 Bridge an existing world with `ros2 launch tethered_drone gazebo_bridge.launch.py world:=quad_x_tether_car`. For MAVROS without simulation, use `ros2 launch tethered_drone sim_apm_udp.launch.py use_sim_time:=false bridge_clock:=false fcu_url:=<connection-url>` and the appropriate serial/UDP connection. The differential-drive example remains available through `spawn_robot.launch.py`.
