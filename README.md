@@ -1,13 +1,9 @@
 # Tethered UAV simulation with ArduPilot and ROS 2
 
-<video src="docs/videos/hold-the-sky.mp4" controls muted playsinline width="1100"></video>
+## A little trance for the takeoff (Don't forget to unmute the video)
 
-<p align="center"><a href="docs/videos/hold-the-sky.mp4"><strong>▶ Watch “Hold the Sky”</strong></a> · A little trance for the takeoff.<br><strong>Don't forget to unmute the video.</strong></p>
+https://github.com/user-attachments/assets/58ee0e2e-c69a-45e3-98a5-76f0e81799d7
 
-<!-- GitHub inline playback: upload docs/videos/hold-the-sky.mp4 in the GitHub
-README editor, then replace the video element above with the generated
-https://github.com/user-attachments/assets/... URL on its own line. Keep the
-watch link as a fallback for viewers that do not embed the attachment. -->
 
 ---
 
