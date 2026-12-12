@@ -1,5 +1,16 @@
 # Tethered UAV simulation with ArduPilot and ROS 2
 
+<video src="docs/videos/hold-the-sky.mp4" controls muted playsinline width="1100"></video>
+
+<p align="center"><a href="docs/videos/hold-the-sky.mp4"><strong>▶ Watch “Hold the Sky”</strong></a> · A little trance for the takeoff.<br><strong>Don't forget to unmute the video.</strong></p>
+
+<!-- GitHub inline playback: upload docs/videos/hold-the-sky.mp4 in the GitHub
+README editor, then replace the video element above with the generated
+https://github.com/user-attachments/assets/... URL on its own line. Keep the
+watch link as a fallback for viewers that do not embed the attachment. -->
+
+---
+
 A development workspace for a Quad X UAV tethered to a fixed winch or a moving Prius station. ArduPilot SITL flies the aircraft in Gazebo Harmonic; ROS 2 Humble and MAVROS connect the simulation to the estimator and controllers.
 
 The relative-state EKF combines tether range/bearing and relative velocity, including a projected bearing update for overhead flight. XYZ PID loops send velocity targets in GUIDED mode, a yaw controller aligns the aircraft with the station, and an independent winch loop regulates tension. RAW tether feedback is also available for comparison.

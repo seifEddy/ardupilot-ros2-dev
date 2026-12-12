@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="190" viewBox="0 0 1100 190" role="img" aria-labelledby="title desc">
+  <title id="title">Hold the Sky — listen to the project anthem</title>
+  <desc id="desc">An uplifting trance track inspired by the tethered UAV project. Click to open the MP3.</desc>
+  <rect width="1100" height="190" rx="16" fill="#0c1e2c"/>
+  <path d="M0 164H1100" stroke="#213b4d" stroke-width="1"/>
+  <circle cx="68" cy="92" r="31" fill="#63e6d2"/>
+  <path d="M61 77L82 92L61 107Z" fill="#0c1e2c"/>
+  <text x="127" y="49" fill="#63e6d2" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="bold" letter-spacing="3">THE PROJECT HAS A SOUNDTRACK</text>
+  <text x="124" y="103" fill="#f1f7fa" font-family="DejaVu Sans,Arial,sans-serif" font-size="48" font-weight="bold">HOLD THE SKY</text>
+  <text x="127" y="135" fill="#a9becb" font-family="DejaVu Sans,Arial,sans-serif" font-size="16">Uplifting trance · 140 BPM · One thin line across the night.</text>
+  <text x="127" y="179" fill="#d5e6ed" font-family="DejaVu Sans,Arial,sans-serif" font-size="10" letter-spacing="2">LISTEN / MP3</text>
+  <g stroke="#2d5b6b" stroke-width="5" stroke-linecap="round">
+    <path d="M720 80V108 M736 67V121 M752 52V136 M768 75V113 M784 62V126 M800 40V148 M816 58V130 M832 72V116 M848 48V140 M864 65V123 M880 78V110"/>
+  </g>
+  <g fill="none" stroke="#63e6d2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M943 45L989 72 M989 45L943 72"/>
+    <ellipse cx="940" cy="43" rx="17" ry="4"/><ellipse cx="992" cy="43" rx="17" ry="4"/>
+    <ellipse cx="940" cy="74" rx="17" ry="4"/><ellipse cx="992" cy="74" rx="17" ry="4"/>
+    <rect x="957" y="51" width="18" height="14" rx="4" fill="#0c1e2c"/>
+    <path d="M966 66C975 91 951 105 968 129" stroke="#f2ad70" stroke-width="2"/>
+    <path d="M932 143V136L943 126H976L989 136V143Z"/>
+    <path d="M941 126L947 117H968L976 126"/>
+    <circle cx="945" cy="144" r="5" fill="#0c1e2c"/><circle cx="978" cy="144" r="5" fill="#0c1e2c"/>
+  </g>
+</svg>
