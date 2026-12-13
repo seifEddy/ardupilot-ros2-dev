@@ -22,9 +22,10 @@ Ekf::Vec3 raw_measurement(const Ekf::State &value)
 Ekf::Covariance coupled_covariance()
 {
     Ekf::Covariance result = Ekf::Covariance::Identity();
-    result.bottomRightCorner<3, 3>() *= .25;
-    result.topRightCorner<3, 3>() = .2 * Ekf::Mat3::Identity();
-    result.bottomLeftCorner<3, 3>() = result.topRightCorner<3, 3>();
+    result.block<3, 3>(Ekf::VELOCITY_INDEX, Ekf::VELOCITY_INDEX) *= .25;
+    result.block<3, 3>(Ekf::POSITION_INDEX, Ekf::VELOCITY_INDEX) = .2 * Ekf::Mat3::Identity();
+    result.block<3, 3>(Ekf::VELOCITY_INDEX, Ekf::POSITION_INDEX) =
+        result.block<3, 3>(Ekf::POSITION_INDEX, Ekf::VELOCITY_INDEX).transpose();
     return result;
 }
 void expect_covariance(const Ekf &filter)
@@ -54,13 +55,13 @@ TEST(RelativeEkf, ProjectedJacobianMatchesFiniteDifferencesWithFrozenBasis)
             output.tail<2>() = result->basis * (value.head<3>() / range);
             return output;
         };
-        for (int column = 0; column < 6; ++column)
+        for (int column = 0; column < Ekf::State::RowsAtCompileTime; ++column)
         {
             auto plus = measured, minus = measured;
             plus(column) += 1e-5; minus(column) -= 1e-5;
             EXPECT_LT(((h(plus) - h(minus)) / 2e-5 - result->jacobian.col(column)).norm(), 1e-8);
         }
-        EXPECT_DOUBLE_EQ(result->jacobian.rightCols<3>().norm(), 0);
+        EXPECT_DOUBLE_EQ(result->jacobian.rightCols<6>().norm(), 0);
     }
 }
 
@@ -72,20 +73,23 @@ TEST(RelativeEkf, ProjectedCorrectionChangesPositionAndVelocity)
     measurement += Ekf::Vec3{.1, .02, -.01};
     ASSERT_TRUE(filter.correct_tether(measurement));
     EXPECT_GT((filter.state().head<3>() - state().head<3>()).norm(), 0);
-    EXPECT_GT(filter.state().tail<3>().norm(), 0);
+    EXPECT_GT(filter.state().segment<3>(Ekf::VELOCITY_INDEX).norm(), 0);
     EXPECT_EQ(filter.tether_diagnostics().result, Ekf::Result::Accepted);
     EXPECT_TRUE(filter.tether_diagnostics().basis.allFinite());
     expect_covariance(filter);
 }
 
-TEST(RelativeEkf, PredictionUsesElapsedTimeAndCorrelatedAccelerationNoise)
+TEST(RelativeEkf, PredictionUsesElapsedTimeAndCorrelatedJerkNoise)
 {
     Ekf filter;
-    auto initial = state(); initial.tail<3>() = Ekf::Vec3{1, -.5, .2};
+    auto initial = state(); initial.segment<3>(Ekf::VELOCITY_INDEX) = Ekf::Vec3{1, -.5, .2};
+    initial.segment<3>(Ekf::ACCELERATION_INDEX) = Ekf::Vec3{.5, -.2, .1};
     ASSERT_TRUE(filter.initialize(initial, Ekf::Covariance::Identity()));
     ASSERT_TRUE(filter.predict(.2));
-    EXPECT_TRUE(filter.state().head<3>().isApprox(Ekf::Vec3{3.2, 3.9, 12.04}, 1e-12));
-    EXPECT_TRUE(filter.state().tail<3>().isApprox(initial.tail<3>()));
+    EXPECT_TRUE(filter.state().head<3>().isApprox(Ekf::Vec3{3.21, 3.896, 12.042}, 1e-12));
+    EXPECT_TRUE(filter.state().segment<3>(Ekf::VELOCITY_INDEX).isApprox(Ekf::Vec3{1.1, -.54, .22}));
+    EXPECT_TRUE(filter.state().segment<3>(Ekf::ACCELERATION_INDEX).isApprox(
+        initial.segment<3>(Ekf::ACCELERATION_INDEX)));
     EXPECT_GT(filter.covariance()(0, 3), 0);
     EXPECT_GT(filter.process_covariance()(0, 3), 0);
     EXPECT_GT(Eigen::SelfAdjointEigenSolver<Ekf::Covariance>(filter.process_covariance()).eigenvalues().minCoeff(), 0);
@@ -118,12 +122,12 @@ TEST(RelativeEkf, RawInitializationUsesGeometryAndUncertainVelocityPrior)
     const auto measurement = raw_measurement(state());
     ASSERT_TRUE(filter.initialize_tether(measurement));
     EXPECT_TRUE(filter.state().head<3>().isApprox(state().head<3>(), 1e-12));
-    EXPECT_DOUBLE_EQ(filter.state().tail<3>().norm(), 0);
+    EXPECT_DOUBLE_EQ(filter.state().segment<3>(Ekf::VELOCITY_INDEX).norm(), 0);
     EXPECT_DOUBLE_EQ(filter.covariance()(3, 3), 1);
     expect_covariance(filter);
     filter.reset();
     ASSERT_TRUE(filter.initialize_tether(measurement, Ekf::Vec3{.1, -.2, .3}));
-    EXPECT_TRUE(filter.state().tail<3>().isApprox(Ekf::Vec3{.1, -.2, .3}));
+    EXPECT_TRUE(filter.state().segment<3>(Ekf::VELOCITY_INDEX).isApprox(Ekf::Vec3{.1, -.2, .3}));
     EXPECT_NEAR(filter.covariance()(3, 3), .09, 1e-12);
     EXPECT_EQ(filter.tether_diagnostics().result, Ekf::Result::Initialized);
 }
@@ -210,7 +214,7 @@ TEST(RelativeEkf, RejectsInvalidParametersAndUninitializedUpdates)
     EXPECT_FALSE(filter.predict(.1));
     EXPECT_FALSE(filter.correct_tether({13, .5, .5}));
     EXPECT_FALSE(filter.correct_velocity(Ekf::Vec3::Zero()));
-    auto parameters = filter.parameters(); parameters.acceleration_spectral_density(0) = -1;
+    auto parameters = filter.parameters(); parameters.jerk_spectral_density(0) = -1;
     EXPECT_FALSE(filter.set_parameters(parameters));
     parameters = filter.parameters(); parameters.tether_std(2) = 0;
     EXPECT_FALSE(filter.set_parameters(parameters));
@@ -226,12 +230,12 @@ TEST(RelativeEkf, RejectsInvalidParametersAndUninitializedUpdates)
 TEST(RelativeEkf, CoupledFilterReducesNoisyPositionErrorOnDeterministicOffAxisReplay)
 {
     Ekf filter;
-    auto parameters = filter.parameters(); parameters.acceleration_spectral_density.setConstant(.01);
+    auto parameters = filter.parameters(); parameters.jerk_spectral_density.setConstant(.01);
     ASSERT_TRUE(filter.set_parameters(parameters));
     std::mt19937 generator(11);
     std::normal_distribution<double> normal(0, 1);
     const Ekf::Vec3 velocity{.2, -.1, .05};
-    auto truth = state(); truth.tail<3>() = velocity;
+    auto truth = state(); truth.segment<3>(Ekf::VELOCITY_INDEX) = velocity;
     double raw_error = 0, estimated_error = 0;
     for (int step = 0; step < 300; ++step)
     {
@@ -279,7 +283,8 @@ TEST(RelativeEkf, ExplainsEveryFailureCategoryAndClearsReasonsAfterRecovery)
     EXPECT_FALSE(filter.predict(-.1));
     EXPECT_NE(filter.prediction_error().find("dt="), std::string::npos);
     EXPECT_FALSE(filter.predict(std::numeric_limits<double>::max()));
-    EXPECT_NE(filter.prediction_error().find("covariance"), std::string::npos);
+    // The dt² position block overflows before covariance validation.
+    EXPECT_EQ(filter.prediction_error(), "predicted state contains NaN or infinity");
     ASSERT_TRUE(filter.predict(.1));
     EXPECT_TRUE(filter.prediction_error().empty());
     EXPECT_FALSE(filter.correct_velocity(Ekf::Vec3::Zero(), Ekf::Mat3::Zero()));
@@ -344,7 +349,8 @@ TEST(RelativeEkf, OverheadCorrectionMatchesIndependentNumericalExample)
     ASSERT_TRUE(filter.correct_tether(raw_measurement(measured)));
     Ekf::State expected;
     expected << .07504779658637631, -.037523898293188154, 15.103065089604145,
-        .015009559317275262, -.007504779658637631, .02061301792082911;
+        .015009559317275262, -.007504779658637631, .02061301792082911,
+        0, 0, 0;
     EXPECT_TRUE(filter.state().isApprox(expected, 1e-12));
     EXPECT_NEAR(filter.tether_diagnostics().measurement_covariance(1,1), .0132, 1e-14);
     expect_covariance(filter);
@@ -353,7 +359,7 @@ TEST(RelativeEkf, OverheadCorrectionMatchesIndependentNumericalExample)
 TEST(RelativeEkf, StationaryNoisyOverheadReplayRetainsAccuracyAndAcceptsPoleCrossingNoise)
 {
     Ekf filter;
-    auto parameters = filter.parameters(); parameters.acceleration_spectral_density.setConstant(.01);
+    auto parameters = filter.parameters(); parameters.jerk_spectral_density.setConstant(.01);
     ASSERT_TRUE(filter.set_parameters(parameters));
     std::mt19937 generator(11); std::normal_distribution<double> normal(0, .08);
     double error = 0, raw_error = 0;
@@ -382,4 +388,106 @@ TEST(RelativeEkf, StationaryNoisyOverheadReplayRetainsAccuracyAndAcceptsPoleCros
     EXPECT_LT(std::sqrt(error/900),.2);
     EXPECT_LT(error,.1*raw_error);
     expect_covariance(filter);
+}
+
+TEST(RelativeEkf, AccelerationPriorUsesConfiguredStandardDeviation)
+{
+    Ekf filter;
+    auto parameters = filter.parameters();
+    parameters.initial_acceleration_std = 2.5;
+    ASSERT_TRUE(filter.set_parameters(parameters));
+    ASSERT_TRUE(filter.initialize_tether(raw_measurement(state()), Ekf::Vec3{.1, -.2, .3}));
+    EXPECT_DOUBLE_EQ(filter.state().segment<3>(Ekf::ACCELERATION_INDEX).norm(), 0);
+    EXPECT_TRUE((filter.covariance().block<3, 3>(Ekf::ACCELERATION_INDEX, Ekf::ACCELERATION_INDEX)
+        .isApprox(6.25 * Ekf::Mat3::Identity())));
+    EXPECT_DOUBLE_EQ((filter.covariance().block<6, 3>(0, Ekf::ACCELERATION_INDEX).norm()), 0);
+    for (double invalid : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                           std::numeric_limits<double>::infinity()})
+    {
+        parameters.initial_acceleration_std = invalid;
+        EXPECT_FALSE(filter.set_parameters(parameters));
+    }
+}
+
+TEST(RelativeEkf, JerkCovarianceMatchesIntegratedNoiseAndSplitPrediction)
+{
+    Ekf filter;
+    auto parameters = filter.parameters();
+    parameters.jerk_spectral_density = Ekf::Vec3{.2, .5, .8};
+    ASSERT_TRUE(filter.set_parameters(parameters));
+    ASSERT_TRUE(filter.initialize(state(), Ekf::Covariance::Identity()));
+    const double dt = .4;
+    ASSERT_TRUE(filter.predict(dt));
+    // Independent per-axis integral of [t²/2, t, 1] [t²/2, t, 1]^T.
+    const double coefficients[3][3] = {
+        {std::pow(dt, 5)/20, std::pow(dt, 4)/8, std::pow(dt, 3)/6},
+        {std::pow(dt, 4)/8, std::pow(dt, 3)/3, dt*dt/2},
+        {std::pow(dt, 3)/6, dt*dt/2, dt}};
+    for (int row = 0; row < 9; ++row)
+        for (int column = 0; column < 9; ++column)
+        {
+            const double expected = row % 3 == column % 3 ?
+                coefficients[row/3][column/3] * parameters.jerk_spectral_density(row%3) : 0;
+            EXPECT_NEAR(filter.process_covariance()(row, column), expected, 1e-14);
+        }
+    Ekf split;
+    ASSERT_TRUE(split.set_parameters(parameters));
+    ASSERT_TRUE(split.initialize(state(), Ekf::Covariance::Identity()));
+    ASSERT_TRUE(split.predict(.15));
+    ASSERT_TRUE(split.predict(.25));
+    EXPECT_TRUE(split.state().isApprox(filter.state(), 1e-12));
+    EXPECT_TRUE(split.covariance().isApprox(filter.covariance(), 1e-12));
+}
+
+TEST(RelativeEkf, AccelerationObservationSelectsAccelerationAndCouplesAfterPrediction)
+{
+    Ekf filter;
+    ASSERT_TRUE(filter.initialize(state(), Ekf::Covariance::Identity()));
+    const Ekf::Vec3 measurement{.3, -.2, .1};
+    const Ekf::Mat3 R = .25 * Ekf::Mat3::Identity();
+    ASSERT_TRUE(filter.correct_acceleration(measurement, R));
+    EXPECT_TRUE(filter.state().head<3>().isApprox(state().head<3>()));
+    EXPECT_DOUBLE_EQ(filter.state().segment<3>(Ekf::VELOCITY_INDEX).norm(), 0);
+    EXPECT_TRUE(filter.state().segment<3>(Ekf::ACCELERATION_INDEX).isApprox(.8 * measurement));
+    EXPECT_TRUE((filter.covariance().block<3, 3>(Ekf::ACCELERATION_INDEX, Ekf::ACCELERATION_INDEX)
+        .isApprox(.2 * Ekf::Mat3::Identity())));
+    EXPECT_EQ(filter.acceleration_diagnostics().result, Ekf::Result::Accepted);
+    expect_covariance(filter);
+
+    ASSERT_TRUE(filter.initialize(state(), Ekf::Covariance::Identity()));
+    ASSERT_TRUE(filter.predict(.5));
+    ASSERT_TRUE(filter.correct_acceleration(measurement, R));
+    EXPECT_GT(filter.state()(0), state()(0));
+    EXPECT_GT(filter.state()(Ekf::VELOCITY_INDEX), 0);
+    EXPECT_GT(filter.state()(Ekf::ACCELERATION_INDEX), 0);
+    expect_covariance(filter);
+}
+
+TEST(RelativeEkf, AccelerationFailuresPreservePriorAndDiagnosticsReset)
+{
+    Ekf filter;
+    EXPECT_FALSE(filter.correct_acceleration(Ekf::Vec3::Zero(), Ekf::Mat3::Identity()));
+    EXPECT_NE(filter.acceleration_diagnostics().reason.find("not initialized"), std::string::npos);
+    ASSERT_TRUE(filter.initialize(state(), Ekf::Covariance::Identity()));
+    const auto prior = filter.state();
+    const auto covariance = filter.covariance();
+    auto asymmetric = Ekf::Mat3::Identity().eval(); asymmetric(0, 1) = .5;
+    auto indefinite = Ekf::Mat3::Identity().eval(); indefinite(0, 0) = -1;
+    for (const Ekf::Mat3 &R : {Ekf::Mat3::Zero().eval(), asymmetric, indefinite})
+    {
+        EXPECT_FALSE(filter.correct_acceleration(Ekf::Vec3::Zero(), R));
+        EXPECT_EQ(filter.acceleration_diagnostics().result, Ekf::Result::InvalidInput);
+        EXPECT_TRUE(filter.state().isApprox(prior));
+        EXPECT_TRUE(filter.covariance().isApprox(covariance));
+    }
+    EXPECT_FALSE(filter.correct_acceleration(
+        Ekf::Vec3::Constant(std::numeric_limits<double>::quiet_NaN()), Ekf::Mat3::Identity()));
+    EXPECT_FALSE(filter.correct_acceleration(Ekf::Vec3::Constant(100), Ekf::Mat3::Identity()));
+    EXPECT_EQ(filter.acceleration_diagnostics().result, Ekf::Result::Outlier);
+    EXPECT_TRUE(filter.state().isApprox(prior));
+    EXPECT_TRUE(filter.covariance().isApprox(covariance));
+    ASSERT_TRUE(filter.correct_acceleration(Ekf::Vec3::Zero(), Ekf::Mat3::Identity()));
+    EXPECT_TRUE(filter.acceleration_diagnostics().reason.empty());
+    filter.reset();
+    EXPECT_EQ(filter.acceleration_diagnostics().result, Ekf::Result::Uninitialized);
 }

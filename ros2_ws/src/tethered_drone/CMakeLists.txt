@@ -65,7 +65,8 @@ ament_target_dependencies(tethered_drone_node
   geometry_msgs
   mavros_msgs
   nav_msgs
-  std_msgs)
+  std_msgs
+  sensor_msgs)
 
 target_link_libraries(tethered_drone_node Eigen3::Eigen)
 

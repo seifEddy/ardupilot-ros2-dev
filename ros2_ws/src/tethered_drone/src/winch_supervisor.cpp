@@ -176,6 +176,8 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     this->subscribe_to(mavros + "/local_position/odom", quad_.odometry);
     this->subscribe_to(mavros + "/local_position/velocity_local", quad_.local_velocity);
     this->subscribe_to(mavros + "/global_position/rel_alt", quad_.relative_altitude);
+    this->subscribe_to(mavros + "/imu/data", quad_.imu);
+    this->subscribe_to("/gz/station/imu", station_imu_);
 
     this->subscribe_to(tether + "/length", tether_.length);
     this->subscribe_to(tether + "/range", tether_.range);
