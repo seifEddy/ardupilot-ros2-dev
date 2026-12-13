@@ -93,10 +93,10 @@ The EKF publishes relative position on `/gz/tether/ekf/relative_position` and
 relative velocity on `/gz/tether/ekf/relative_velocity` (`Vector3`, world ENU,
 aircraft attachment relative to fairlead).
 
-Under `/gz/tether/ekf/`, `position_std` and `velocity_std` publish
-`sigma_i = sqrt(P_ii)`, in metres and metres per second. The `envelope/position_lower`,
-`envelope/position_upper`, `envelope/velocity_lower` and `envelope/velocity_upper`
-topics publish `estimate +/- 2*sigma` for each axis. These are approximately 95%
+Under `/gz/tether/ekf/`, `position_std`, `velocity_std` and `acceleration_std`
+publish `sigma_i = sqrt(P_ii)` in m, m/s and m/s². The
+`envelope/{position,velocity,acceleration}_{lower,upper}` topics publish
+`estimate +/- 2*sigma` for each axis. These are approximately 95%
 **marginal** intervals for a calibrated Gaussian estimate, not guaranteed error
 bounds or a joint confidence region. They use the same output prediction as the
 state and covariance, and stop updating when the estimate is invalid; check
@@ -107,6 +107,16 @@ Compare against `/gz/tether/ground_truth/relative_position` and
 world frame. MAVROS local position/velocity describe the aircraft's estimated
 state, not simulation truth or fairlead-relative state; overlaying them directly
 would mix reference points and, for velocity, omit station motion.
+
+## PlotJuggler filter overview
+
+Load [ekf_overview.xml](src/tethered_drone/plotjuggler/ekf_overview.xml) for grouped
+state tracking, errors/envelopes, NIS/innovations, covariance, IMU inputs and
+control context. The controller launch starts simulation-only comparison
+publishers by default (`filter_diagnostics:=false` disables them). They calculate
+relative acceleration from Gazebo endpoint velocity and align comparisons at the
+same sample time; they never affect feedback. See the [layout notes](src/tethered_drone/plotjuggler/README.md)
+for startup and the derivative/receipt-time limitations.
 
 ## Covariance heatmap
 

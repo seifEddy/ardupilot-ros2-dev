@@ -1,0 +1,826 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<root>
+ <tabbed_widget name="Main Window" parent="main_window">
+  <Tab containers="1" tab_name="1 State tracking - aligned">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position x [m]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/estimate/vector/x" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/position/truth/vector/x" color="#202020" />
+        <curve name="/gz/tether/analysis/position/lower/vector/x" color="#d62728" />
+        <curve name="/gz/tether/analysis/position/upper/vector/x" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity x [m/s]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/estimate/vector/x" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/velocity/truth/vector/x" color="#202020" />
+        <curve name="/gz/tether/analysis/velocity/lower/vector/x" color="#d62728" />
+        <curve name="/gz/tether/analysis/velocity/upper/vector/x" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration x [m/s²]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/estimate/vector/x" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/acceleration/truth/vector/x" color="#202020" />
+        <curve name="/gz/tether/analysis/acceleration/lower/vector/x" color="#d62728" />
+        <curve name="/gz/tether/analysis/acceleration/upper/vector/x" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position y [m]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/estimate/vector/y" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/position/truth/vector/y" color="#202020" />
+        <curve name="/gz/tether/analysis/position/lower/vector/y" color="#d62728" />
+        <curve name="/gz/tether/analysis/position/upper/vector/y" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity y [m/s]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/estimate/vector/y" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/velocity/truth/vector/y" color="#202020" />
+        <curve name="/gz/tether/analysis/velocity/lower/vector/y" color="#d62728" />
+        <curve name="/gz/tether/analysis/velocity/upper/vector/y" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration y [m/s²]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/estimate/vector/y" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/acceleration/truth/vector/y" color="#202020" />
+        <curve name="/gz/tether/analysis/acceleration/lower/vector/y" color="#d62728" />
+        <curve name="/gz/tether/analysis/acceleration/upper/vector/y" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position z [m]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="16" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/estimate/vector/z" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/position/truth/vector/z" color="#202020" />
+        <curve name="/gz/tether/analysis/position/lower/vector/z" color="#d62728" />
+        <curve name="/gz/tether/analysis/position/upper/vector/z" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity z [m/s]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/estimate/vector/z" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/velocity/truth/vector/z" color="#202020" />
+        <curve name="/gz/tether/analysis/velocity/lower/vector/z" color="#d62728" />
+        <curve name="/gz/tether/analysis/velocity/upper/vector/z" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration z [m/s²]: EKF / truth / ±2σ">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/estimate/vector/z" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/acceleration/truth/vector/z" color="#202020" />
+        <curve name="/gz/tether/analysis/acceleration/lower/vector/z" color="#d62728" />
+        <curve name="/gz/tether/analysis/acceleration/upper/vector/z" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="2 Errors and uncertainty">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position x error [m]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/error/vector/x" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/position/minus_two_sigma/vector/x" color="#202020" />
+        <curve name="/gz/tether/analysis/position/plus_two_sigma/vector/x" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity x error [m/s]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/error/vector/x" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/velocity/minus_two_sigma/vector/x" color="#202020" />
+        <curve name="/gz/tether/analysis/velocity/plus_two_sigma/vector/x" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration x error [m/s²]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/error/vector/x" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/acceleration/minus_two_sigma/vector/x" color="#202020" />
+        <curve name="/gz/tether/analysis/acceleration/plus_two_sigma/vector/x" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position y error [m]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/error/vector/y" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/position/minus_two_sigma/vector/y" color="#202020" />
+        <curve name="/gz/tether/analysis/position/plus_two_sigma/vector/y" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity y error [m/s]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/error/vector/y" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/velocity/minus_two_sigma/vector/y" color="#202020" />
+        <curve name="/gz/tether/analysis/velocity/plus_two_sigma/vector/y" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration y error [m/s²]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/error/vector/y" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/acceleration/minus_two_sigma/vector/y" color="#202020" />
+        <curve name="/gz/tether/analysis/acceleration/plus_two_sigma/vector/y" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position z error [m]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/error/vector/z" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/position/minus_two_sigma/vector/z" color="#202020" />
+        <curve name="/gz/tether/analysis/position/plus_two_sigma/vector/z" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity z error [m/s]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/error/vector/z" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/velocity/minus_two_sigma/vector/z" color="#202020" />
+        <curve name="/gz/tether/analysis/velocity/plus_two_sigma/vector/z" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration z error [m/s²]: estimate minus truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/error/vector/z" color="#1f77b4" />
+        <curve name="/gz/tether/analysis/acceleration/minus_two_sigma/vector/z" color="#202020" />
+        <curve name="/gz/tether/analysis/acceleration/plus_two_sigma/vector/z" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="3 Normalized errors (e / sigma)">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position x: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/normalized_error/vector/x" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity x: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/normalized_error/vector/x" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration x: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/normalized_error/vector/x" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position y: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/normalized_error/vector/y" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity y: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/normalized_error/vector/y" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration y: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/normalized_error/vector/y" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="position z: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/position/normalized_error/vector/z" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity z: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/velocity/normalized_error/vector/z" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration z: expected mostly within ±2">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/acceleration/normalized_error/vector/z" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="4 NIS and correction status">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="2" orientation="|" sizes="0.5;0.5">
+      <DockArea name="tether NIS [dimensionless] - default gate 11.345">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="15" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/tether_nis/data" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="tether status: 2 accepted / 5 outlier">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="6" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/tether_status/data" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="2" orientation="|" sizes="0.5;0.5">
+      <DockArea name="velocity NIS [dimensionless] - default gate 11.345">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="15" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/velocity_nis/data" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity status: 2 accepted / 5 outlier">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="6" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/velocity_status/data" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="2" orientation="|" sizes="0.5;0.5">
+      <DockArea name="acceleration NIS [dimensionless] - default gate 11.345">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="15" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/acceleration_nis/data" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration status: 2 accepted / 5 outlier">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="6" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/acceleration_status/data" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="5 Innovations">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="tether range residual [m]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/tether_innovation/data[0]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="tether bearing tangent 1 [dimensionless]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/tether_innovation/data[1]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="tether bearing tangent 2 [dimensionless]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/tether_innovation/data[2]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="velocity vx residual [m/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/velocity_innovation/data[0]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity vy residual [m/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/velocity_innovation/data[1]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="velocity vz residual [m/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/velocity_innovation/data[2]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="acceleration ax residual [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/acceleration_innovation/data[0]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration ay residual [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/acceleration_innovation/data[1]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="acceleration az residual [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/acceleration_innovation/data[2]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="6 Native measurement comparison">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="Raw / EKF / truth position x [m]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/relative_position/x" color="#1f77b4" />
+        <curve name="/gz/tether/ekf/relative_position/x" color="#202020" />
+        <curve name="/gz/tether/ground_truth/relative_position/x" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="Native velocity x [m/s]: EKF / truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/relative_velocity/x" color="#1f77b4" />
+        <curve name="/gz/tether/ground_truth/relative_velocity/x" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="Native acceleration x [m/s²]: truth available ~40 ms later">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/relative_acceleration/x" color="#1f77b4" />
+        <curve name="/gz/tether/ground_truth/relative_acceleration/vector/x" color="#202020" />
+        <curve name="/gz/tether/ekf/acceleration_measurement/vector/x" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="Raw / EKF / truth position y [m]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/relative_position/y" color="#1f77b4" />
+        <curve name="/gz/tether/ekf/relative_position/y" color="#202020" />
+        <curve name="/gz/tether/ground_truth/relative_position/y" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="Native velocity y [m/s]: EKF / truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/relative_velocity/y" color="#1f77b4" />
+        <curve name="/gz/tether/ground_truth/relative_velocity/y" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="Native acceleration y [m/s²]: truth available ~40 ms later">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/relative_acceleration/y" color="#1f77b4" />
+        <curve name="/gz/tether/ground_truth/relative_acceleration/vector/y" color="#202020" />
+        <curve name="/gz/tether/ekf/acceleration_measurement/vector/y" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="Raw / EKF / truth position z [m]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="16" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/relative_position/z" color="#1f77b4" />
+        <curve name="/gz/tether/ekf/relative_position/z" color="#202020" />
+        <curve name="/gz/tether/ground_truth/relative_position/z" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="Native velocity z [m/s]: EKF / truth">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/relative_velocity/z" color="#1f77b4" />
+        <curve name="/gz/tether/ground_truth/relative_velocity/z" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="Native acceleration z [m/s²]: truth available ~40 ms later">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-3" top="3" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/relative_acceleration/z" color="#1f77b4" />
+        <curve name="/gz/tether/ground_truth/relative_acceleration/vector/z" color="#202020" />
+        <curve name="/gz/tether/ekf/acceleration_measurement/vector/z" color="#d62728" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="7 P diagonal">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="P(r_x,r_x) [m²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[0]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(v_x,v_x) [m²/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[30]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(a_x,a_x) [m²/s⁴]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[60]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="P(r_y,r_y) [m²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[10]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(v_y,v_y) [m²/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[40]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(a_y,a_y) [m²/s⁴]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[70]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="P(r_z,r_z) [m²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[20]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(v_z,v_z) [m²/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[50]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(a_z,a_z) [m²/s⁴]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[80]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="8 Covariance coupling">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="P(rx,vx) [m²/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.1" top="0.1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[3]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(rx,ax) [m²/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.1" top="0.1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[6]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(vx,ax) [m²/s³]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.2" top="0.2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[33]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="P(ry,vy) [m²/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.1" top="0.1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[13]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(ry,ay) [m²/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.1" top="0.1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[16]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(vy,ay) [m²/s³]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.2" top="0.2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[43]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="P(rz,vz) [m²/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.1" top="0.1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[23]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(rz,az) [m²/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.1" top="0.1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[26]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="P(vz,az) [m²/s³]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-0.2" top="0.2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/covariance/data[53]" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="9 IMU inputs - sensor axes">
+   <Container>
+    <DockSplitter count="3" orientation="-" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="UAV / station specific force x [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-12" top="12" left="0" right="150" />
+        <limitY />
+        <curve name="/mavros/imu/data/linear_acceleration/x" color="#1f77b4" />
+        <curve name="/gz/station/imu/linear_acceleration/x" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="UAV / station angular velocity x [rad/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/mavros/imu/data/angular_velocity/x" color="#1f77b4" />
+        <curve name="/gz/station/imu/angular_velocity/x" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="Acceleration sigma x [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/acceleration_std/x" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="UAV / station specific force y [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-12" top="12" left="0" right="150" />
+        <limitY />
+        <curve name="/mavros/imu/data/linear_acceleration/y" color="#1f77b4" />
+        <curve name="/gz/station/imu/linear_acceleration/y" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="UAV / station angular velocity y [rad/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/mavros/imu/data/angular_velocity/y" color="#1f77b4" />
+        <curve name="/gz/station/imu/angular_velocity/y" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="Acceleration sigma y [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/acceleration_std/y" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="UAV / station specific force z [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-12" top="12" left="0" right="150" />
+        <limitY />
+        <curve name="/mavros/imu/data/linear_acceleration/z" color="#1f77b4" />
+        <curve name="/gz/station/imu/linear_acceleration/z" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="UAV / station angular velocity z [rad/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/mavros/imu/data/angular_velocity/z" color="#1f77b4" />
+        <curve name="/gz/station/imu/angular_velocity/z" color="#202020" />
+       </plot>
+      </DockArea>
+      <DockArea name="Acceleration sigma z [m/s²]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/acceleration_std/z" color="#1f77b4" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="10 Health and control context">
+   <Container>
+    <DockSplitter count="2" orientation="-" sizes="0.5;0.5">
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="EKF / selected / comparison validity">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="1.1" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/ekf/valid/data" color="#1f77b4" />
+        <curve name="/gz/tether/relative_state_valid/data" color="#202020" />
+        <curve name="/gz/tether/analysis/valid/data" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="Comparison reference age [s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="0.2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/analysis/sample_age/data" color="#1f77b4" />
+       </plot>
+      </DockArea>
+      <DockArea name="Car linear x and yaw-rate command (m/s; rad/s)">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-1" top="1" left="0" right="150" />
+        <limitY />
+        <curve name="/car/cmd_vel/linear/x" color="#1f77b4" />
+        <curve name="/car/cmd_vel/angular/z" color="#202020" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="3" orientation="|" sizes="0.3333333333333333;0.3333333333333333;0.3333333333333333">
+      <DockArea name="Velocity setpoints XYZ [m/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/mavros/setpoint_raw/local/velocity/x" color="#1f77b4" />
+        <curve name="/mavros/setpoint_raw/local/velocity/y" color="#202020" />
+        <curve name="/mavros/setpoint_raw/local/velocity/z" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="Tension: measured / truth / filtered [N]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="0" top="10" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/tension/data" color="#1f77b4" />
+        <curve name="/gz/tether/ground_truth/tension/data" color="#202020" />
+        <curve name="/gz/tether/winch/tension_filtered/data" color="#d62728" />
+       </plot>
+      </DockArea>
+      <DockArea name="Winch command / measured payout [m/s]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="TimeSeries" style="Lines">
+        <range bottom="-2" top="2" left="0" right="150" />
+        <limitY />
+        <curve name="/gz/tether/cmd_rate/data" color="#1f77b4" />
+        <curve name="/gz/tether/payout_rate/data" color="#202020" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+  <Tab containers="1" tab_name="11 Relative trajectories">
+   <Container>
+    <DockSplitter count="2" orientation="-" sizes="0.5;0.5">
+     <DockSplitter count="1" orientation="|" sizes="1.0">
+      <DockArea name="Relative XY [m]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="XYPlot" style="Lines">
+        <range bottom="-3" top="3" left="-3" right="3" />
+        <limitY />
+        <curve name="EKF" curve_x="/gz/tether/analysis/position/estimate/vector/x" curve_y="/gz/tether/analysis/position/estimate/vector/y" color="#1f77b4" />
+        <curve name="Truth" curve_x="/gz/tether/analysis/position/truth/vector/x" curve_y="/gz/tether/analysis/position/truth/vector/y" color="#202020" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+     <DockSplitter count="1" orientation="|" sizes="1.0">
+      <DockArea name="Relative YZ [m]">
+       <plot flip_x="false" flip_y="false" line_width="1.5" mode="XYPlot" style="Lines">
+        <range bottom="0" top="15" left="-3" right="3" />
+        <limitY />
+        <curve name="EKF" curve_x="/gz/tether/analysis/position/estimate/vector/y" curve_y="/gz/tether/analysis/position/estimate/vector/z" color="#1f77b4" />
+        <curve name="Truth" curve_x="/gz/tether/analysis/position/truth/vector/y" curve_y="/gz/tether/analysis/position/truth/vector/z" color="#202020" />
+       </plot>
+      </DockArea>
+     </DockSplitter>
+    </DockSplitter>
+   </Container>
+  </Tab>
+ </tabbed_widget>
+ <Plugins>
+  <plugin ID="ROS2 Topic Subscriber">
+   <use_header_stamp value="false" />
+   <discard_large_arrays value="true" />
+   <max_array_size value="100" />
+   <boolean_strings_to_number value="true" />
+   <remove_suffix_from_strings value="true" />
+   <selected_topics value="/car/cmd_vel;/gz/station/imu;/gz/tether/analysis/acceleration/error;/gz/tether/analysis/acceleration/estimate;/gz/tether/analysis/acceleration/lower;/gz/tether/analysis/acceleration/minus_two_sigma;/gz/tether/analysis/acceleration/normalized_error;/gz/tether/analysis/acceleration/plus_two_sigma;/gz/tether/analysis/acceleration/truth;/gz/tether/analysis/acceleration/upper;/gz/tether/analysis/position/error;/gz/tether/analysis/position/estimate;/gz/tether/analysis/position/lower;/gz/tether/analysis/position/minus_two_sigma;/gz/tether/analysis/position/normalized_error;/gz/tether/analysis/position/plus_two_sigma;/gz/tether/analysis/position/truth;/gz/tether/analysis/position/upper;/gz/tether/analysis/sample_age;/gz/tether/analysis/valid;/gz/tether/analysis/velocity/error;/gz/tether/analysis/velocity/estimate;/gz/tether/analysis/velocity/lower;/gz/tether/analysis/velocity/minus_two_sigma;/gz/tether/analysis/velocity/normalized_error;/gz/tether/analysis/velocity/plus_two_sigma;/gz/tether/analysis/velocity/truth;/gz/tether/analysis/velocity/upper;/gz/tether/cmd_rate;/gz/tether/ekf/acceleration_innovation;/gz/tether/ekf/acceleration_measurement;/gz/tether/ekf/acceleration_nis;/gz/tether/ekf/acceleration_status;/gz/tether/ekf/acceleration_std;/gz/tether/ekf/covariance;/gz/tether/ekf/invalid_reason;/gz/tether/ekf/relative_acceleration;/gz/tether/ekf/relative_position;/gz/tether/ekf/relative_velocity;/gz/tether/ekf/tether_innovation;/gz/tether/ekf/tether_nis;/gz/tether/ekf/tether_status;/gz/tether/ekf/valid;/gz/tether/ekf/velocity_innovation;/gz/tether/ekf/velocity_nis;/gz/tether/ekf/velocity_status;/gz/tether/ground_truth/relative_acceleration;/gz/tether/ground_truth/relative_position;/gz/tether/ground_truth/relative_velocity;/gz/tether/ground_truth/tension;/gz/tether/payout_rate;/gz/tether/relative_position;/gz/tether/relative_state_valid;/gz/tether/tension;/gz/tether/winch/tension_filtered;/mavros/imu/data;/mavros/setpoint_raw/local;/mavros/state" />
+  </plugin>
+ </Plugins>
+ <previouslyLoaded_Datafiles />
+ <previouslyLoaded_Streamer name="ROS2 Topic Subscriber" />
+ <customMathEquations />
+ <snippets />
+ <colorMaps />
+</root>
