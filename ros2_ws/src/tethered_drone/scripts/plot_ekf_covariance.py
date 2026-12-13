@@ -32,29 +32,32 @@ class CovariancePlot(Node):
         if self.show_window:
             import matplotlib.pyplot as plt
             self.pyplot = plt
-            self.figure, self.axes = plt.subplots(figsize=(7.2, 7.2), dpi=100)
+            self.figure, self.axes = plt.subplots(figsize=(9.0, 9.0), dpi=100)
         else:
             from matplotlib.figure import Figure
             from matplotlib.backends.backend_agg import FigureCanvasAgg
-            self.figure = Figure(figsize=(7.2, 7.2), dpi=100)
+            self.figure = Figure(figsize=(9.0, 9.0), dpi=100)
             FigureCanvasAgg(self.figure)
             self.axes = self.figure.add_subplot(111)
 
-        self.image = self.axes.imshow(np.zeros((6, 6)), cmap='coolwarm',
+        self.image = self.axes.imshow(np.zeros((9, 9)), cmap='coolwarm',
                                       vmin=-1.0, vmax=1.0, interpolation='nearest')
-        labels = [r'$r_x$', r'$r_y$', r'$r_z$', r'$v_x$', r'$v_y$', r'$v_z$']
-        self.axes.set_xticks(range(6), labels)
-        self.axes.set_yticks(range(6), labels)
+        labels = [r'$r_x$', r'$r_y$', r'$r_z$', r'$v_x$', r'$v_y$', r'$v_z$',
+                  r'$a_x$', r'$a_y$', r'$a_z$']
+        self.axes.set_xticks(range(9), labels)
+        self.axes.set_yticks(range(9), labels)
         self.axes.set_xlabel('State column')
         self.axes.set_ylabel('State row')
-        self.axes.axhline(2.5, color='black', linewidth=1)
-        self.axes.axvline(2.5, color='black', linewidth=1)
-        self.text = [[self.axes.text(j, i, '', ha='center', va='center', fontsize=9)
-                      for j in range(6)] for i in range(6)]
+        for boundary in (2.5, 5.5):
+            self.axes.axhline(boundary, color='black', linewidth=1)
+            self.axes.axvline(boundary, color='black', linewidth=1)
+        self.text = [[self.axes.text(j, i, '', ha='center', va='center', fontsize=8)
+                      for j in range(9)] for i in range(9)]
         self.figure.colorbar(self.image, ax=self.axes, shrink=0.8,
                              label='Covariance (mixed units)')
         self.figure.text(0.5, 0.025,
-            'Position block: m² | Cross blocks: m²/s | Velocity block: m²/s²',
+            'Prr: m² | Prv: m²/s | Pra, Pvv: m²/s²\n'
+            'Pva: m²/s³ | Paa: m²/s⁴ (transpose blocks have the same units)',
             ha='center', fontsize=9)
         self.figure.subplots_adjust(left=0.09, right=0.88, bottom=0.11, top=0.90)
         self.ekf_valid = False  # Remain invalid until the EKF reports otherwise.
@@ -74,17 +77,17 @@ class CovariancePlot(Node):
             self.pyplot.show(block=False)
 
     def receive_covariance(self, message):
-        # The EKF publishes P row-major, in [rx, ry, rz, vx, vy, vz] order.
+        # The EKF publishes P row-major, in [rx, ry, rz, vx, vy, vz, ax, ay, az] order.
         offset = message.layout.data_offset
         values = np.asarray(message.data[offset:], dtype=float)
         dimensions = [dim.size for dim in message.layout.dim]
-        if values.size != 36 or not np.isfinite(values).all() or dimensions not in ([], [6, 6]):
+        if values.size != 81 or not np.isfinite(values).all() or dimensions not in ([], [9, 9]):
             now = time.monotonic()
             if now - self.last_warning >= 5.0:
-                self.get_logger().warning('Ignoring covariance: expected a finite row-major 6x6 matrix.')
+                self.get_logger().warning('Ignoring covariance: expected a finite row-major 9x9 matrix.')
                 self.last_warning = now
             return
-        self.matrix = values.reshape((6, 6)).copy()
+        self.matrix = values.reshape((9, 9)).copy()
         self.received_at = time.monotonic()
 
     def receive_validity(self, message):
@@ -101,15 +104,15 @@ class CovariancePlot(Node):
             limit = self.color_limit or max(float(np.max(np.abs(self.matrix))), 1e-12)
             self.image.set_data(self.matrix)
             self.image.set_clim(-limit, limit)
-            for i in range(6):
-                for j in range(6):
+            for i in range(9):
+                for j in range(9):
                     value = self.matrix[i, j]
                     self.text[i][j].set_text(f'{value:.3g}')
                     self.text[i][j].set_color('white' if abs(value) > 0.65 * limit else 'black')
             age = time.monotonic() - self.received_at
             self.axes.set_title(f'EKF covariance P - last sample {age:.1f} s ago')
 
-        # Render the full labeled figure, not six tiny pixels per axis.
+        # Render the full labeled figure, not nine tiny pixels per axis.
         # RGB conversion needs neither cv_bridge nor a camera model.
         self.figure.canvas.draw()
         rgb = np.ascontiguousarray(np.asarray(self.figure.canvas.buffer_rgba())[:, :, :3])

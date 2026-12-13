@@ -139,7 +139,7 @@ WinchSupervisor::imu_angular_acceleration(
 }
 
 std::optional<WinchSupervisor::RelativeAccelerationMeasurement>
-    WinchSupervisor::relative_acceleration_measurement()
+    WinchSupervisor::relative_acceleration_measurement(const rclcpp::Time &now)
     {
         const auto &quad = quad_.imu;
         const auto &station = station_imu_;
@@ -147,8 +147,7 @@ std::optional<WinchSupervisor::RelativeAccelerationMeasurement>
         if (!quad.message || !station.message)
             return std::nullopt;
 
-        const auto now = this->now();
-
+        // Share the estimator tick's time snapshot for freshness and output validity.
         const auto fresh = [&](const auto &sample)
         {
             const double age = (now - sample.received_at).seconds();
@@ -326,6 +325,9 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     {
         return this->declare_parameter<double>("relative_ekf." + name, value, startup);
     };
+    ekf_update_rate_hz_ = scalar("update_rate_hz", ekf_update_rate_hz_);
+    if (!std::isfinite(ekf_update_rate_hz_) || ekf_update_rate_hz_ < 1.0 || ekf_update_rate_hz_ > 500.0)
+        throw std::invalid_argument("relative_ekf.update_rate_hz must be in [1, 500]");
     parameters.jerk_spectral_density =
         vector("jerk_spectral_density",
                 parameters.jerk_spectral_density);
@@ -417,12 +419,11 @@ void WinchSupervisor::report_relative_ekf(const std::string &category, const std
     previous.reason = key;
 }
 
-void WinchSupervisor::publish_relative_ekf()
+void WinchSupervisor::publish_relative_ekf(const rclcpp::Time &now)
 {
     // Never leave an old valid state available to the controllers after failure.
     ekf_position_.reset();
     ekf_velocity_.reset();
-    const auto now = this->now();
     const bool rewound = last_ekf_tick_ && now < *last_ekf_tick_;
     if (rewound)
     {
@@ -469,8 +470,8 @@ void WinchSupervisor::publish_relative_ekf()
     };
     const auto &station = car_predictor_->odometry();
     if (!station_odometry_topic_.empty()) inspect("station odometry", station);
-    // Existing Float64 tether topics have no acquisition stamps. Do not mix clock
-    // domains: associate all inputs by ROS simulation receipt time, approximately.
+    // Only the existing Float64 tether topics lack acquisition stamps: associate
+    // their components by ROS simulation receipt time, approximately.
     bool tether_pending = fresh(tether_.range) && fresh(tether_.azimuth) && fresh(tether_.elevation) &&
         tether_.range.message != last_ekf_range_ && tether_.azimuth.message != last_ekf_azimuth_ &&
         tether_.elevation.message != last_ekf_elevation_;
@@ -486,20 +487,45 @@ void WinchSupervisor::publish_relative_ekf()
     }
     else if (!(fresh(tether_.range) && fresh(tether_.azimuth) && fresh(tether_.elevation)))
         report_relative_ekf("tether timing", "");
+    // Acquisition time, rather than DDS callback arrival time, identifies the
+    // physical samples being paired. Delayed or future-dated samples remain invalid.
+    const auto odometry_time = [&now, this](const auto &sample) -> std::optional<rclcpp::Time>
+    {
+        if (!sample.message)
+            return std::nullopt;
+        const auto &header = sample.message->header.stamp;
+        if (header.sec < 0 || header.nanosec >= 1000000000u)
+            return std::nullopt;
+        const rclcpp::Time stamp(header, RCL_ROS_TIME);
+        const double age = (now - stamp).seconds();
+        if (stamp.nanoseconds() == 0 || age < 0.0 || age > ekf_max_measurement_age_)
+            return std::nullopt;
+        return stamp;
+    };
+    const auto quad_time = odometry_time(quad_.odometry);
+    const auto station_time = odometry_time(station);
     bool velocity_pending = fresh(quad_.odometry) && quad_.odometry.message != last_ekf_quad_;
-    rclcpp::Time velocity_time = quad_.odometry.received_at;
-    bool velocity_available = fresh(quad_.odometry);
+    rclcpp::Time velocity_time = quad_time.value_or(now);
+    bool velocity_available = fresh(quad_.odometry) && quad_time.has_value();
+    std::string velocity_timing_reason = fresh(quad_.odometry) && !quad_time ?
+        "quad acquisition timestamp is invalid, stale or in the future" : "";
+    double velocity_skew = 0.0;
     if (!station_odometry_topic_.empty())
     {
-        velocity_time = std::max(velocity_time, station.received_at);
-        velocity_available = velocity_available && fresh(station) &&
-            std::abs((quad_.odometry.received_at - station.received_at).seconds()) <= ekf_max_input_skew_;
+        if (station_time)
+            velocity_time = std::max(velocity_time, *station_time);
+        if (quad_time && station_time)
+            velocity_skew = std::abs((*quad_time - *station_time).seconds());
+        velocity_available = velocity_available && fresh(station) && station_time &&
+            velocity_skew <= ekf_max_input_skew_;
         velocity_pending = velocity_pending && station.message != last_ekf_station_;
-        const double skew = std::abs((quad_.odometry.received_at - station.received_at).seconds());
-        report_relative_ekf("velocity timing", fresh(quad_.odometry) && fresh(station) &&
-            skew > ekf_max_input_skew_ ? "receipt-time skew exceeds limit" : "",
-            "skew=" + std::to_string(skew) + " s, limit=" + std::to_string(ekf_max_input_skew_) + " s");
+        if (fresh(station) && !station_time)
+            velocity_timing_reason = "station acquisition timestamp is invalid, stale or in the future";
+        else if (quad_time && station_time && velocity_skew > ekf_max_input_skew_)
+            velocity_timing_reason = "acquisition-time skew exceeds limit";
     }
+    report_relative_ekf("velocity timing", velocity_timing_reason,
+        "skew=" + std::to_string(velocity_skew) + " s, limit=" + std::to_string(ekf_max_input_skew_) + " s");
     const auto measured_velocity = velocity_available ? this->relative_velocity() : std::nullopt;
     // Diagnose individual odometry faults even when another input is also unavailable.
     const auto inspect_odometry = [this, &now, &fresh](const std::string &name, const auto &sample, double age_limit)
@@ -544,7 +570,7 @@ void WinchSupervisor::publish_relative_ekf()
         last_ekf_station_ = station.message;
         velocity_pending = false;
     };
-    const auto acceleration = this->relative_acceleration_measurement();
+    const auto acceleration = this->relative_acceleration_measurement(now);
     enum class EventType
     {
         Tether,
@@ -655,7 +681,7 @@ void WinchSupervisor::publish_relative_ekf()
             diagnostics.reason);
     }
     std::optional<geometry_msgs::msg::Vector3> position;
-    auto current = relative_ekf_; // Publishing at control time must not advance stored history.
+    auto current = relative_ekf_; // Publishing at the estimator tick must not advance stored history.
     std::string invalid_code, invalid_detail;
     if (!current.is_initialized())
     {
@@ -721,12 +747,13 @@ void WinchSupervisor::publish_relative_ekf()
         }
         std_msgs::msg::Float64MultiArray covariance;
         covariance.layout.dim.resize(2);
-        covariance.layout.dim[0].label = "rows: rx ry rz vx vy vz";
-        covariance.layout.dim[0].size = 6; covariance.layout.dim[0].stride = 36;
-        covariance.layout.dim[1].label = "columns: rx ry rz vx vy vz";
-        covariance.layout.dim[1].size = 6; covariance.layout.dim[1].stride = 6;
-        for (int row = 0; row < 6; ++row)
-            for (int column = 0; column < 6; ++column)
+        constexpr int size = RelativeStateEkf::State::RowsAtCompileTime;
+        covariance.layout.dim[0].label = "rows: rx ry rz vx vy vz ax ay az";
+        covariance.layout.dim[0].size = size; covariance.layout.dim[0].stride = size * size;
+        covariance.layout.dim[1].label = "columns: rx ry rz vx vy vz ax ay az";
+        covariance.layout.dim[1].size = size; covariance.layout.dim[1].stride = size;
+        for (int row = 0; row < size; ++row)
+            for (int column = 0; column < size; ++column)
                 covariance.data.push_back(current.covariance()(row, column));
         ekf_covariance_pub_->publish(covariance);
     }

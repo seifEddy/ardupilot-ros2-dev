@@ -6,6 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <utility>
+#include <rclcpp/create_timer.hpp>
 
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rcl_interfaces/msg/set_parameters_result.hpp>
@@ -230,6 +231,11 @@ WinchSupervisor::WinchSupervisor() : Node("winch_supervisor")
     arm_client_ = this->create_client<mavros_msgs::srv::CommandBool>(mavros + "/cmd/arming");
     takeoff_client_ = this->create_client<mavros_msgs::srv::CommandTOL>(mavros + "/cmd/takeoff");
     land_client_ = this->create_client<mavros_msgs::srv::CommandTOL>(mavros + "/cmd/land");
+
+    // Estimate at a fixed ROS-time cadence, independently of 10 Hz control.
+    estimator_timer_ = rclcpp::create_timer(this, this->get_clock(),
+        rclcpp::Duration::from_seconds(1.0 / ekf_update_rate_hz_),
+        std::bind(&WinchSupervisor::update_relative_state, this));
 
     // Attach the control timer to this->follow_station_at
     control_timer_ = this->create_wall_timer(
@@ -663,7 +669,7 @@ void WinchSupervisor::update_relative_state()
         relative_position_pub_->publish(*raw);
     if (filter_type_ == FilterType::EKF)
     {
-        this->publish_relative_ekf();
+        this->publish_relative_ekf(selected_state_time_);
         selected_position_ = ekf_position_;
         selected_velocity_ = ekf_velocity_;
     }
@@ -685,7 +691,7 @@ void WinchSupervisor::update_relative_state()
 
 void WinchSupervisor::follow_station_at()
 {
-    this->update_relative_state();
+    // Use the latest selected state from the independent estimator timer.
     // Update diagnostics even when flight control is not active or inputs expire.
     const auto prediction = car_predictor_->prediction();
     geometry_msgs::msg::Vector3 preview_velocity;

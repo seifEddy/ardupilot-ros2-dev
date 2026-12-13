@@ -51,11 +51,18 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
     for key, topic in (("valid", "/relative_state_valid"), ("ekf_valid", "/ekf/valid")):
         subscriptions.append(probe.create_subscription(Bool, prefix + topic,
             lambda m, k=key: received[k].append(m.data), 10))
+    received["covariance_layout"] = []
+
+    def receive_covariance(message):
+        received["covariance"].append(message.data)
+        received["covariance_layout"].append(
+            [(dim.size, dim.stride, dim.label) for dim in message.layout.dim])
+
     subscriptions.extend([
         probe.create_subscription(PositionTarget, mavros + "/setpoint_raw/local",
             lambda m: received["command"].append((m.velocity.x, m.velocity.y, m.velocity.z)), 10),
         probe.create_subscription(Float64MultiArray, prefix + "/ekf/covariance",
-            lambda m: received["covariance"].append(m.data), 10),
+            receive_covariance, 10),
         probe.create_subscription(String, prefix + "/ekf/invalid_reason",
             lambda m: received["reason"].append(m.data), 10),
     ])
@@ -117,11 +124,12 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
 
     def check_feedback():
         selected = received["selected"][-1]
-        expected = (-selected[0], -selected[1], 15.0-selected[2])
-        assert close(received["command"][-1], expected)
+        # Estimation is 50 Hz; control uses a recent selected sample at 10 Hz.
+        assert any(close(received["command"][-1], (-p[0], -p[1], 15.0-p[2]))
+                   for p in received["selected"][-10:])
         if filter_type == "EKF":
-            assert close(selected, received["ekf"][-1])
-            assert close(received["velocity"][-1], received["ekf_velocity"][-1])
+            assert any(close(selected, p) for p in received["ekf"][-10:])
+            assert any(close(received["velocity"][-1], v) for v in received["ekf_velocity"][-10:])
         else:
             assert close(selected, received["raw"][-1])
             assert not received["ekf"]
@@ -131,21 +139,28 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
         assert received["valid"][-1]
         assert close(received["selected"][-1], (3.0, 4.0, 12.0))
         check_feedback()
+        before_samples = len(received["selected"])
+        run(0.5)
+        assert len(received["selected"]) - before_samples >= 15
         if filter_type == "EKF":
-            assert len(received["covariance"][-1]) == 36
+            assert len(received["covariance"][-1]) == 81
+            layout = received["covariance_layout"][-1]
+            assert [(size, stride) for size, stride, _ in layout] == [(9, 81), (9, 9)]
+            assert all("ax ay az" in label for _, _, label in layout)
+            assert all(received["covariance"][-1][i*9+i] > 0 for i in range(6, 9))
             for block, state_name, estimate in ((0, "position", "ekf"), (1, "velocity", "ekf_velocity")):
                 deviation = received[state_name + "_std"][-1]
                 # Match a complete published sample without relying on ordering between ROS topics.
-                assert any(close(deviation, tuple(math.sqrt(c[(3*block+i)*7]) for i in range(3)))
+                assert any(close(deviation, tuple(math.sqrt(c[(3*block+i)*10]) for i in range(3)))
                            for c in received["covariance"])
                 for suffix, sign in (("lower", -1), ("upper", 1)):
                     bound = received[state_name + "_" + suffix][-1]
                     assert any(close(bound, tuple(m + sign*2*s for m, s in zip(mean, deviation)))
                                for mean in received[estimate])
-            before = sum(received["covariance"][-1][i*6+i] for i in range(6))
+            before = sum(received["covariance"][-1][i*9+i] for i in range(9))
             run(0.25, sensors=False)
             assert received["ekf_valid"][-1]
-            assert sum(received["covariance"][-1][i*6+i] for i in range(6)) > before
+            assert sum(received["covariance"][-1][i*9+i] for i in range(9)) > before
             run(0.3)
 
         # A large new raw observation is rejected by EKF, but passed through by RAW.
@@ -210,3 +225,42 @@ def test_rejects_removed_filter_types(tmp_path, monkeypatch, filter_type):
                              "-p", "filter_type:=" + filter_type], capture_output=True, timeout=5)
     assert result.returncode != 0
     assert b"filter_type must be RAW or EKF" in result.stdout + result.stderr
+
+
+def test_covariance_image_displays_full_nine_state_matrix(tmp_path, monkeypatch):
+    monkeypatch.setenv("ROS_DOMAIN_ID", str(40 + os.getpid() % 40))
+    monkeypatch.setenv("ROS_LOCALHOST_ONLY", "1")
+    monkeypatch.setenv("ROS_LOG_DIR", str(tmp_path / "ros_logs"))
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "matplotlib"))
+    import importlib.util
+    import numpy as np
+    import rclpy
+    from std_msgs.msg import Bool, Float64MultiArray, MultiArrayDimension
+
+    script = Path(__file__).resolve().parents[1] / "scripts/plot_ekf_covariance.py"
+    spec = importlib.util.spec_from_file_location("covariance_image_under_test", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rclpy.init()
+    node = module.CovariancePlot()
+    try:
+        covariance = np.diag([.01, .02, .03, .04, .05, .06, .16, .25, .36])
+        covariance[0, 6] = covariance[6, 0] = .005
+        message = Float64MultiArray()
+        message.layout.dim = [MultiArrayDimension(size=9, stride=81),
+                              MultiArrayDimension(size=9, stride=9)]
+        message.data = covariance.flatten().tolist()
+        node.receive_covariance(message)
+        node.receive_validity(Bool(data=True))
+        node.update_plot()
+        np.testing.assert_array_equal(node.image.get_array(), covariance)
+        assert len(node.axes.get_xticklabels()) == 9
+        assert node.text[6][6].get_text() == "0.16"
+        assert node.text[0][6].get_text() == "0.005"
+        assert node.validity_text.get_text() == "VALID: True"
+        # Reject the old truncated layout instead of mislabelling it as nine states.
+        node.receive_covariance(Float64MultiArray(data=np.eye(6).flatten().tolist()))
+        np.testing.assert_array_equal(node.matrix, covariance)
+    finally:
+        node.close()
+        rclpy.shutdown()

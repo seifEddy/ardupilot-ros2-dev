@@ -59,7 +59,7 @@ ros2 launch tethered_drone controller.launch.py station_odometry_topic:=none
 
 ## Estimation and control
 
-The six-state EKF estimates relative attachment position and velocity from tether range/bearing and relative-velocity measurements. A projected bearing residual supports overhead flight. Select `filter_type: EKF` or `RAW` in [the controller YAML](src/tethered_drone/config/tethered_drone_params.yaml); restart to change the selection.
+The nine-state EKF estimates relative attachment position, velocity and acceleration using tether, relative-velocity and relative IMU-acceleration measurements. A projected bearing residual supports overhead flight. Select `filter_type: EKF` or `RAW` in [the controller YAML](src/tethered_drone/config/tethered_drone_params.yaml); restart to change the selection.
 
 XYZ PID loops turn relative-position error into UAV velocity commands. Car-motion preview/feed-forward helps following, while yaw PID tracks the selected car heading. An independent winch loop regulates low tether tension. Aircraft and reel limits are independent. This is a simulation development controller, with a simplified tether and takeoff sequence.
 
@@ -114,12 +114,12 @@ would mix reference points and, for velocity, omit station motion.
 automatically, with the viewer selecting the covariance image topic. Disable both
 with `plot_covariance:=false` (default: true). To run the image node separately,
 use `ros2 run tethered_drone plot_ekf_covariance.py`. It converts the existing
-`/gz/tether/ekf/covariance` matrix into a labeled 720x720 RGB image on
+`/gz/tether/ekf/covariance` matrix into a labeled 900x900 RGB image on
 `/gz/tether/ekf/covariance_image`. View it with `ros2 run rqt_image_view rqt_image_view`
 and select that image topic. For a standalone Matplotlib window, add
 `--ros-args -p show_window:=true` to the plotting node.
 
-Rows/columns follow `[rx, ry, rz, vx, vy, vz]`; cells show raw covariance values,
+Rows/columns follow `[rx, ry, rz, vx, vy, vz, ax, ay, az]`; cells show raw covariance values,
 with a `coolwarm` scale centred at zero. The numeric covariance topic remains
 available for PlotJuggler time traces. Startup parameters are `covariance_topic`,
 `image_topic`, `validity_topic` (default `/gz/tether/ekf/valid`), `refresh_rate` (default 10 Hz), and `color_limit` (zero: automatic;
@@ -128,7 +128,7 @@ matrix when input stops; the image timestamp is render time. `VALID: True/False`
 shows the last reported EKF validity, defaulting to false until a message arrives. The blocks have different physical units; this is not a correlation
 matrix.
 
-A [recorded example of the heatmap](../README.md#ekf-covariance) is shown in the main README.
+A [recorded example of the earlier six-state heatmap](../README.md#ekf-covariance) is shown in the main README; the current display includes all nine states.
 
 ## Other entry points
 
@@ -139,7 +139,13 @@ Bridge an existing world with `ros2 launch tethered_drone gazebo_bridge.launch.p
 The existing winch IMU is available on `/gz/station/imu` (`sensor_msgs/Imu`) in
 both tethered worlds, at 50 Hz. It has gyro/accelerometer noise and ideal Gazebo
 ENU orientation. The nine-state EKF uses constant-acceleration prediction with
-jerk process noise. Relative IMU acceleration preparation includes tether endpoint
-offsets, covariance rotation and timestamp checks; acceleration fusion is not yet
-connected. Car odometry remains in use, and the covariance topic still publishes
-the position/velocity 6×6 submatrix.
+jerk process noise and relative IMU acceleration fusion. Estimation runs on a
+separate 50 Hz ROS-time timer; control stays at 10 Hz. Odometry is paired by
+acquisition time, while unstamped tether components use receipt times. One time
+snapshot is shared by measurement preparation and output validity checks.
+Car odometry remains in use. The covariance topic/image publishes the full 9×9
+matrix in `[rx, ry, rz, vx, vy, vz, ax, ay, az]` order, including acceleration
+variance and all cross-covariance blocks. Jerk spectral density is set to
+`[5.0, 5.0, 5.0]` m²/s⁵ for faster response to acceleration changes; the
+acceleration model standard deviation is `0.3` m/s². Gyro processing, gates
+and recovery behavior remain unchanged.
