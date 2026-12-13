@@ -138,7 +138,7 @@ matrix when input stops; the image timestamp is render time. `VALID: True/False`
 shows the last reported EKF validity, defaulting to false until a message arrives. The blocks have different physical units; this is not a correlation
 matrix.
 
-A [recorded example of the earlier six-state heatmap](../README.md#ekf-covariance) is shown in the main README; the current display includes all nine states.
+A [recorded nine-state heatmap](../README.md#ekf-covariance), including acceleration covariance, is shown in the main README.
 
 ## Other entry points
 
