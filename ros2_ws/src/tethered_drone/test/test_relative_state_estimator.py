@@ -37,7 +37,7 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
     subscriptions = []
     for key, topic in (("raw", "/relative_position"), ("selected", "/relative_position_corrected"),
                        ("velocity", "/relative_velocity_corrected"), ("ekf", "/ekf/relative_position"),
-                       ("ekf_velocity", "/relative_velocity_estimated")):
+                       ("ekf_velocity", "/ekf/relative_velocity")):
         subscriptions.append(probe.create_subscription(Vector3, prefix + topic,
             lambda m, k=key: received[k].append((m.x, m.y, m.z)), 10))
     for state_name in ("position", "velocity"):
@@ -48,9 +48,6 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
             received[key] = []
             subscriptions.append(probe.create_subscription(Vector3, prefix + topic,
                 lambda m, k=key: received[k].append((m.x, m.y, m.z)), 10))
-    received["velocity_alias"] = []
-    subscriptions.append(probe.create_subscription(Vector3, prefix + "/ekf/relative_velocity",
-        lambda m: received["velocity_alias"].append((m.x, m.y, m.z)), 10))
     for key, topic in (("valid", "/relative_state_valid"), ("ekf_valid", "/ekf/valid")):
         subscriptions.append(probe.create_subscription(Bool, prefix + topic,
             lambda m, k=key: received[k].append(m.data), 10))
@@ -136,7 +133,6 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
         check_feedback()
         if filter_type == "EKF":
             assert len(received["covariance"][-1]) == 36
-            assert close(received["velocity_alias"][-1], received["ekf_velocity"][-1])
             for block, state_name, estimate in ((0, "position", "ekf"), (1, "velocity", "ekf_velocity")):
                 deviation = received[state_name + "_std"][-1]
                 # Match a complete published sample without relying on ordering between ROS topics.
@@ -165,7 +161,7 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
         assert not received["valid"][-1]
         assert close(received["command"][-1], (0.0, 0.0, 0.0))
         uncertainty_counts = {k: len(v) for k, v in received.items()
-                              if k.endswith(("_std", "_lower", "_upper")) or k == "velocity_alias"}
+                              if k.endswith(("_std", "_lower", "_upper"))}
         count = len(received["selected"])
         run(0.2, sensors=False)
         assert len(received["selected"]) == count

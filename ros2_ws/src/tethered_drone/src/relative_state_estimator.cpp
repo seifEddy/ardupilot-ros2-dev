@@ -369,9 +369,10 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     ekf_invalid_reason_pub_ = this->create_publisher<std_msgs::msg::String>(tether + "/ekf/invalid_reason", 1);
     ekf_valid_pub_ = this->create_publisher<std_msgs::msg::Bool>(tether + "/ekf/valid", 1);
     ekf_position_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/ekf/relative_position", 1);
-    ekf_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/relative_velocity_estimated", 1);
-    // Keep the original velocity topic for existing layouts and consumers.
-    ekf_relative_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/ekf/relative_velocity", 1);
+    ekf_velocity_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(tether + "/ekf/relative_velocity", 1);
+    ekf_acceleration_pub_ =
+    this->create_publisher<geometry_msgs::msg::Vector3>(
+        tether + "/ekf/relative_acceleration", 1);
     const std::array<std::string, 2> states{"position", "velocity"};
     for (std::size_t i = 0; i < states.size(); ++i)
     {
@@ -382,7 +383,8 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     }
     ekf_tether_basis_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(tether + "/ekf/tether_basis", 1);
     ekf_covariance_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(tether + "/ekf/covariance", 1);
-    const std::array<std::string, 2> sensors{"tether", "velocity"};
+    const std::array<std::string, 3> sensors{
+        "tether", "velocity", "acceleration"};
     for (std::size_t i = 0; i < sensors.size(); ++i)
     {
         const auto prefix = tether + "/ekf/" + sensors[i];
@@ -542,16 +544,35 @@ void WinchSupervisor::publish_relative_ekf()
         last_ekf_station_ = station.message;
         velocity_pending = false;
     };
-    struct Event { rclcpp::Time time; bool tether; };
+    const auto acceleration = this->relative_acceleration_measurement();
+    enum class EventType
+    {
+        Tether,
+        Velocity,
+        Acceleration
+    };
+    struct Event
+    {
+        rclcpp::Time time;
+        EventType type;
+    };
     std::vector<Event> events;
-    if (tether_pending) events.push_back({tether_time, true});
-    if (velocity_pending) events.push_back({velocity_time, false});
+    if (tether_pending) events.push_back({tether_time, EventType::Tether});
+    if (velocity_pending) events.push_back({velocity_time, EventType::Velocity});
+    if (acceleration)
+        events.push_back({acceleration->stamp, EventType::Acceleration});
     std::stable_sort(events.begin(), events.end(), [](const auto &a, const auto &b) { return a.time < b.time; });
     for (const auto &event : events)
     {
-        if (!event.tether && !velocity_pending)
+        const bool is_tether = event.type == EventType::Tether;
+        const bool is_velocity = event.type == EventType::Velocity;
+        const char *event_name =
+            is_tether ? "tether event" :
+            is_velocity ? "velocity event" : "acceleration event";
+
+        if (is_velocity && !velocity_pending)
             continue; // Initialization may already have consumed this velocity prior.
-        if (event.tether)
+        if (is_tether)
         {
             last_ekf_range_ = tether_.range.message;
             last_ekf_azimuth_ = tether_.azimuth.message;
@@ -559,15 +580,15 @@ void WinchSupervisor::publish_relative_ekf()
         }
         if (ekf_time_ && event.time < *ekf_time_)
         {
-            report_relative_ekf(event.tether ? "tether event" : "velocity event", "out-of-sequence input discarded",
-                "receipt=" + std::to_string(event.time.seconds()) + " s < filter=" + std::to_string(ekf_time_->seconds()) + " s");
-            if (!event.tether) consume_velocity();
+            report_relative_ekf(event_name, "out-of-sequence input discarded",
+                "event time=" + std::to_string(event.time.seconds()) + " s < filter=" + std::to_string(ekf_time_->seconds()) + " s");
+            if (is_velocity) consume_velocity();
             continue; // No out-of-sequence replay in this first implementation.
         }
-        report_relative_ekf(event.tether ? "tether event" : "velocity event", "");
+        report_relative_ekf(event_name, "");
         if (!relative_ekf_.is_initialized())
         {
-            if (!event.tether)
+            if (!is_tether)
             {
                 continue; // Velocity alone cannot initialize; output diagnostics explain the missing tether prior.
             }
@@ -601,21 +622,37 @@ void WinchSupervisor::publish_relative_ekf()
         }
         report_relative_ekf("prediction", "");
         ekf_time_ = event.time; // Prediction succeeded even if the correction is rejected.
-        if (event.tether)
+        if (is_tether)
         {
             if (relative_ekf_.correct_tether({tether_.range.message->data,
                     tether_.azimuth.message->data, tether_.elevation.message->data}))
                 last_ekf_tether_time_ = event.time;
         }
-        else
+        else if (is_velocity)
         {
             consume_velocity();
             relative_ekf_.correct_velocity(*velocity);
         }
-        const auto &diagnostics = event.tether ? relative_ekf_.tether_diagnostics() : relative_ekf_.velocity_diagnostics();
-        report_relative_ekf(event.tether ? "tether correction" : "velocity correction",
+        else if (event.type == EventType::Acceleration && acceleration)
+        {
+            relative_ekf_.correct_acceleration(
+                acceleration->acceleration,
+                acceleration->covariance);
+        }
+        const auto &diagnostics =
+            is_tether ? relative_ekf_.tether_diagnostics() :
+            is_velocity ? relative_ekf_.velocity_diagnostics() :
+            relative_ekf_.acceleration_diagnostics();
+
+        const char *correction_name =
+            is_tether ? "tether correction" :
+            is_velocity ? "velocity correction" : "acceleration correction";
+
+        report_relative_ekf(correction_name,
             diagnostics.result == RelativeStateEkf::Result::Accepted ? "" :
-                "rejected (status " + std::to_string(static_cast<int>(diagnostics.result)) + ")", diagnostics.reason);
+            "rejected (status " +
+                std::to_string(static_cast<int>(diagnostics.result)) + ")",
+            diagnostics.reason);
     }
     std::optional<geometry_msgs::msg::Vector3> position;
     auto current = relative_ekf_; // Publishing at control time must not advance stored history.
@@ -653,14 +690,21 @@ void WinchSupervisor::publish_relative_ekf()
     if (invalid_code.empty())
     {
         geometry_msgs::msg::Vector3 output;
-        output.x = current.state()(0); output.y = current.state()(1); output.z = current.state()(2);
+        output.x = current.state()(RelativeStateEkf::POSITION_INDEX);
+        output.y = current.state()(RelativeStateEkf::POSITION_INDEX + 1);
+        output.z = current.state()(RelativeStateEkf::POSITION_INDEX + 2);
         position = output;
         ekf_position_ = output;
         ekf_position_pub_->publish(output);
-        output.x = current.state()(3); output.y = current.state()(4); output.z = current.state()(5);
+        output.x = current.state()(RelativeStateEkf::VELOCITY_INDEX);
+        output.y = current.state()(RelativeStateEkf::VELOCITY_INDEX + 1);
+        output.z = current.state()(RelativeStateEkf::VELOCITY_INDEX + 2);
         ekf_velocity_ = output;
         ekf_velocity_pub_->publish(output);
-        ekf_relative_velocity_pub_->publish(output);
+        output.x = current.state()(RelativeStateEkf::ACCELERATION_INDEX);
+        output.y = current.state()(RelativeStateEkf::ACCELERATION_INDEX + 1);
+        output.z = current.state()(RelativeStateEkf::ACCELERATION_INDEX + 2);
+        ekf_acceleration_pub_->publish(output);
         // Marginal 2-sigma bounds use the same predicted state and P as the output.
         // These are per-component intervals, not a joint six-dimensional region.
         for (int block = 0; block < 2; ++block)
@@ -694,8 +738,10 @@ void WinchSupervisor::publish_relative_ekf()
     std_msgs::msg::Bool valid;
     valid.data = position.has_value();
     ekf_valid_pub_->publish(valid);
-    const std::array<RelativeStateEkf::Diagnostics, 2> diagnostics{
-        relative_ekf_.tether_diagnostics(), relative_ekf_.velocity_diagnostics()};
+    const std::array<RelativeStateEkf::Diagnostics, 3> diagnostics{
+        relative_ekf_.tether_diagnostics(),
+        relative_ekf_.velocity_diagnostics(),
+        relative_ekf_.acceleration_diagnostics()};
     for (std::size_t i = 0; i < diagnostics.size(); ++i)
     {
         std_msgs::msg::Int32 status;
