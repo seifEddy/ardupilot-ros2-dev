@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/58ee0e2e-c69a-45e3-98a5-76f0e81799d7
 
 A development workspace for a Quad X UAV tethered to a fixed winch or a moving Prius station. ArduPilot SITL flies the aircraft in Gazebo Harmonic; ROS 2 Humble and MAVROS connect the simulation to the estimator and controllers.
 
-The relative-state EKF combines tether range/bearing and relative velocity, including a projected bearing update for overhead flight. XYZ PID loops send velocity targets in GUIDED mode, a yaw controller aligns the aircraft with the station, and an independent winch loop regulates tension. RAW tether feedback is also available for comparison.
+The nine-state EKF combines tether range/bearing, relative velocity and relative IMU acceleration, including a projected bearing update for overhead flight. XYZ PID loops send velocity targets in GUIDED mode, a yaw controller aligns the aircraft with the station, and an independent winch loop regulates tension. RAW tether feedback is also available for comparison.
 
 **For now, the moving-station demo uses `/car/ground_truth` for the car state and heading reference.** Noisy car dead reckoning is available for experiments, but station heading is not yet estimated by the tether EKF.
 
@@ -42,7 +42,7 @@ Other worlds are `quad_x_tether` (fixed station), `quad_x` (free flight) and `ir
 
 ## Moving station
 
-The roof-mounted winch and compliant tether move with the car. The controller follows the station while the EKF estimates the fairlead-to-UAV attachment position and velocity.
+The roof-mounted winch and compliant tether move with the car. The controller follows the station while the EKF estimates the fairlead-to-UAV attachment position, velocity and acceleration.
 
 The cinematic recording follows a 10 m fairlead-relative target through forward/reverse motion and gentle turns. Its camera moves around the actual Gazebo scene, from a wide view to aircraft and station close-ups. The curves below show a separate hover and car-motion recording; both demonstrations use ground-truth car state and heading.
 
@@ -52,9 +52,9 @@ The cinematic recording follows a 10 m fairlead-relative target through forward/
 
 [Watch the cinematic scene video (MP4)](docs/videos/quad-x-mobile-ekf-demo.mp4). The GIF plays at 1.5× speed.
 
-![EKF relative position and velocity against ground truth, with lower and upper uncertainty envelopes](docs/images/quad-x-mobile-ekf-tracking.png)
+![Nine-state EKF position, velocity and acceleration against ground truth, with lower and upper uncertainty envelopes](docs/images/quad-x-mobile-ekf-tracking.png)
 
-The figure shows a fresh run of the current EKF configuration with verified 50 Hz MAVROS odometry, including lower/upper ±2σ envelopes for all six states. It includes 60 seconds of hover, forward/reverse motion and gentle turns, followed by 30 seconds of settling hover.
+The figure uses the 13 December nine-state EKF recording with verified 50 Hz MAVROS odometry and lower/upper ±2σ envelopes. The 61-second plotted window includes 15 seconds of hover, forward/reverse motion, gentle turns and 10 seconds of settling hover. Acceleration ground truth is calculated from endpoint-relative velocity; estimates and references are aligned at the same sample time.
 
 [Run data and conditions](docs/data/quad-x-mobile-ekf-uncertainty-run.json) · [Telemetry CSV](docs/data/quad-x-mobile-ekf-uncertainty-run.csv)
 
@@ -62,13 +62,14 @@ The figure shows a fresh run of the current EKF configuration with verified 50 H
 
 The controller launch opens a live covariance heatmap and its image viewer by
 default. Set `plot_covariance:=false` to disable both. Rows and columns follow
-`[rx, ry, rz, vx, vy, vz]`, with EKF validity shown above the matrix.
+`[rx, ry, rz, vx, vy, vz, ax, ay, az]`, with EKF validity shown above the matrix.
 
 ![EKF covariance heatmap with validity status](docs/images/ekf-covariance-heatmap.png)
 
-Example captured from recorded moving-station EKF data. The [snapshot values](docs/data/ekf-covariance-heatmap.json)
-are included for reference; colors show raw covariance, with mixed units across
-position, velocity and cross blocks.
+The snapshot is from the same recording, during stationary hover at simulation
+time 52.502 s. The [snapshot values](docs/data/ekf-covariance-heatmap.json) are
+included for reference; colors show raw covariance, with mixed units across
+position, velocity, acceleration and cross blocks.
 
 <a id="tethered-quad-x"></a>
 
