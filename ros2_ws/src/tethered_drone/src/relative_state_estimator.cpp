@@ -375,7 +375,7 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     ekf_acceleration_pub_ =
     this->create_publisher<geometry_msgs::msg::Vector3>(
         tether + "/ekf/relative_acceleration", 1);
-    const std::array<std::string, 2> states{"position", "velocity"};
+    const std::array<std::string, 3> states{"position", "velocity", "acceleration"};
     for (std::size_t i = 0; i < states.size(); ++i)
     {
         const auto prefix = tether + "/ekf/";
@@ -383,6 +383,8 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
         ekf_envelope_lower_pub_[i] = this->create_publisher<geometry_msgs::msg::Vector3>(prefix + "envelope/" + states[i] + "_lower", 1);
         ekf_envelope_upper_pub_[i] = this->create_publisher<geometry_msgs::msg::Vector3>(prefix + "envelope/" + states[i] + "_upper", 1);
     }
+    ekf_acceleration_measurement_pub_ = this->create_publisher<geometry_msgs::msg::Vector3Stamped>(
+        tether + "/ekf/acceleration_measurement", 1);
     ekf_tether_basis_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(tether + "/ekf/tether_basis", 1);
     ekf_covariance_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(tether + "/ekf/covariance", 1);
     const std::array<std::string, 3> sensors{
@@ -571,6 +573,17 @@ void WinchSupervisor::publish_relative_ekf(const rclcpp::Time &now)
         velocity_pending = false;
     };
     const auto acceleration = this->relative_acceleration_measurement(now);
+    if (acceleration)
+    {
+        // Prepared endpoint-relative IMU observation, including observations rejected by the NIS gate.
+        geometry_msgs::msg::Vector3Stamped measured;
+        measured.header.stamp = acceleration->stamp;
+        measured.header.frame_id = "tether_fairlead_world";
+        measured.vector.x = acceleration->acceleration.x();
+        measured.vector.y = acceleration->acceleration.y();
+        measured.vector.z = acceleration->acceleration.z();
+        ekf_acceleration_measurement_pub_->publish(measured);
+    }
     enum class EventType
     {
         Tether,
@@ -732,8 +745,8 @@ void WinchSupervisor::publish_relative_ekf(const rclcpp::Time &now)
         output.z = current.state()(RelativeStateEkf::ACCELERATION_INDEX + 2);
         ekf_acceleration_pub_->publish(output);
         // Marginal 2-sigma bounds use the same predicted state and P as the output.
-        // These are per-component intervals, not a joint six-dimensional region.
-        for (int block = 0; block < 2; ++block)
+        // These are per-component intervals, not a joint nine-dimensional region.
+        for (int block = 0; block < 3; ++block)
         {
             geometry_msgs::msg::Vector3 deviation, lower, upper;
             const auto sigma = current.covariance().diagonal().segment<3>(3 * block).array().sqrt().eval();

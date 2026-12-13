@@ -36,10 +36,10 @@ ament_target_dependencies(robot_controller_node
 install(TARGETS robot_controller_node
   DESTINATION lib/${PROJECT_NAME})
 
-install(PROGRAMS scripts/request_streams.py scripts/car_teleop.py scripts/plot_ekf_covariance.py
+install(PROGRAMS scripts/request_streams.py scripts/car_teleop.py scripts/plot_ekf_covariance.py scripts/ekf_diagnostics.py
   DESTINATION lib/${PROJECT_NAME})
 
-install(DIRECTORY launch urdf config
+install(DIRECTORY launch urdf config plotjuggler
   DESTINATION share/${PROJECT_NAME})
 
 install(DIRECTORY include/
@@ -89,6 +89,8 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_relative_state_estimator test/test_relative_state_estimator.py
     TIMEOUT 45
     ENV "RELATIVE_EKF_NODE=$<TARGET_FILE:tethered_drone_node>" "PYTHONNOUSERSITE=1")
+  ament_add_pytest_test(test_ekf_diagnostics test/test_ekf_diagnostics.py
+    TIMEOUT 30 ENV "PYTHONNOUSERSITE=1")
 endif()
 
 ament_package()

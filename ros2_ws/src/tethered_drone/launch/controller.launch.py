@@ -35,6 +35,14 @@ def start_controller(context):
         ),
         Node(
             package="tethered_drone",
+            executable="ekf_diagnostics.py",
+            name="ekf_diagnostics",
+            parameters=[{"use_sim_time": True}],
+            output="screen",
+            condition=IfCondition(LaunchConfiguration("filter_diagnostics")),
+        ),
+        Node(
+            package="tethered_drone",
             executable="plot_ekf_covariance.py",
             name="plot_ekf_covariance",
             output="screen",
@@ -61,6 +69,8 @@ def generate_launch_description():
         DeclareLaunchArgument("station_odometry_topic", default_value="/car/state",
                               description="Car state input; use /car/ground_truth for clean state or none for a fixed station"),
         DeclareLaunchArgument("winch_enabled", default_value="true"),
+        DeclareLaunchArgument("filter_diagnostics", default_value="true",
+                              description="Publish simulation truth acceleration and aligned EKF comparisons"),
         DeclareLaunchArgument("plot_covariance", default_value="true",
                               description="Start the covariance heatmap and its rqt image viewer"),
         OpaqueFunction(function=start_controller),

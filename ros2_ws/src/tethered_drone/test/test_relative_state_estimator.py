@@ -32,15 +32,16 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
     car = probe.create_publisher(Odometry, "/feedback_test/car", 10)
     inputs = {name: probe.create_publisher(Float64, prefix + "/" + name, 10)
               for name in ("range", "azimuth", "elevation", "length")}
-    received = {name: [] for name in ("raw", "selected", "velocity", "ekf", "ekf_velocity",
+    received = {name: [] for name in ("raw", "selected", "velocity", "ekf", "ekf_velocity", "ekf_acceleration",
                                      "valid", "ekf_valid", "command", "covariance", "reason")}
     subscriptions = []
     for key, topic in (("raw", "/relative_position"), ("selected", "/relative_position_corrected"),
                        ("velocity", "/relative_velocity_corrected"), ("ekf", "/ekf/relative_position"),
-                       ("ekf_velocity", "/ekf/relative_velocity")):
+                       ("ekf_velocity", "/ekf/relative_velocity"),
+                       ("ekf_acceleration", "/ekf/relative_acceleration")):
         subscriptions.append(probe.create_subscription(Vector3, prefix + topic,
             lambda m, k=key: received[k].append((m.x, m.y, m.z)), 10))
-    for state_name in ("position", "velocity"):
+    for state_name in ("position", "velocity", "acceleration"):
         for suffix, topic in (("std", f"/ekf/{state_name}_std"),
                               ("lower", f"/ekf/envelope/{state_name}_lower"),
                               ("upper", f"/ekf/envelope/{state_name}_upper")):
@@ -148,7 +149,8 @@ def test_selected_state_drives_control(tmp_path, monkeypatch, filter_type):
             assert [(size, stride) for size, stride, _ in layout] == [(9, 81), (9, 9)]
             assert all("ax ay az" in label for _, _, label in layout)
             assert all(received["covariance"][-1][i*9+i] > 0 for i in range(6, 9))
-            for block, state_name, estimate in ((0, "position", "ekf"), (1, "velocity", "ekf_velocity")):
+            for block, state_name, estimate in ((0, "position", "ekf"), (1, "velocity", "ekf_velocity"),
+                                                  (2, "acceleration", "ekf_acceleration")):
                 deviation = received[state_name + "_std"][-1]
                 # Match a complete published sample without relying on ordering between ROS topics.
                 assert any(close(deviation, tuple(math.sqrt(c[(3*block+i)*10]) for i in range(3)))

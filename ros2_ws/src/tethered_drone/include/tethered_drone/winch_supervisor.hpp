@@ -19,6 +19,7 @@
 #include <geometry_msgs/msg/point.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <geometry_msgs/msg/vector3.hpp>
+#include <geometry_msgs/msg/vector3_stamped.hpp>
 #include <mavros_msgs/msg/estimator_status.hpp>
 #include <mavros_msgs/msg/extended_state.hpp>
 #include <mavros_msgs/msg/position_target.hpp>
@@ -201,11 +202,12 @@ class WinchSupervisor : public rclcpp::Node
         std::optional<rclcpp::Time> ekf_time_, last_ekf_tick_, last_ekf_tether_time_;
         std::shared_ptr<const std_msgs::msg::Float64> last_ekf_range_, last_ekf_azimuth_, last_ekf_elevation_;
         std::shared_ptr<const nav_msgs::msg::Odometry> last_ekf_quad_, last_ekf_station_;
+        rclcpp::Publisher<geometry_msgs::msg::Vector3Stamped>::SharedPtr ekf_acceleration_measurement_pub_;
         rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ekf_valid_pub_;
         rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr ekf_position_pub_, ekf_velocity_pub_, ekf_acceleration_pub_;
-        // Index 0 is relative position; index 1 is relative velocity.
-        std::array<rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr, 2> ekf_std_pub_;
-        std::array<rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr, 2> ekf_envelope_lower_pub_, ekf_envelope_upper_pub_;
+        // Blocks are relative position, velocity and acceleration.
+        std::array<rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr, 3> ekf_std_pub_;
+        std::array<rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr, 3> ekf_envelope_lower_pub_, ekf_envelope_upper_pub_;
         rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr ekf_covariance_pub_, ekf_tether_basis_pub_;
         std::array<rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr, 3> ekf_innovation_pub_;
         std::array<rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr, 3> ekf_nis_pub_;
