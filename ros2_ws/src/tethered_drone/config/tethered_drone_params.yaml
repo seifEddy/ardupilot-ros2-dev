@@ -5,11 +5,12 @@ controller:
     filter_type: "EKF"
     # EKF uses projected bearing residuals; RAW directly converts range/angles.
     relative_ekf:
+      update_rate_hz: 50.0 # ROS-time estimator cadence; control stays at 10 Hz
       imu:
         quad_acceleration_std: [0.1, 0.1, 0.1]       # m/s^2
         station_acceleration_std: [0.02, 0.02, 0.02] # m/s^2
-        acceleration_model_std: 0.1                 # m/s^2
-      jerk_spectral_density: [1.0, 1.0, 1.0] # m²/s⁵;
+        acceleration_model_std: 0.3                 # m/s^2
+      jerk_spectral_density: [5.0, 5.0, 5.0] # m²/s⁵;
       initial_acceleration_std: 1.0 # m/s²
       tether_std: [0.1, 0.04, 0.04] # range [m], azimuth [rad], elevation [rad]
       velocity_std: [0.04, 0.04, 0.03] # m/s; effective uncertainty incl. noisy car state/timing
@@ -20,7 +21,7 @@ controller:
       pole_cos_threshold: 0.2     # blend to isotropic angular-noise envelope near the pole
       max_bearing_innovation: 1.0471975511965976 # rad; reject direction errors >60 deg
       nis_gate: 11.345            # 3D 99% starting gate; 0 disables gating
-      max_input_skew: 0.05       # s; approximate receipt-time grouping
+      max_input_skew: 0.05       # s; acquisition skew (unstamped tether uses receipt times)
       max_measurement_age: 0.5   # s; also maximum coast since accepted tether
     # Empty for a fixed station. Use /car/ground_truth for the mobile station.
     station_odometry_topic: "/car/ground_truth"

@@ -124,7 +124,7 @@ class WinchSupervisor : public rclcpp::Node
         void subscribe_to(const std::string &topic, Received<Message> &sample);
         void update_relative_state();
         std::optional<RelativeAccelerationMeasurement>
-            relative_acceleration_measurement();
+            relative_acceleration_measurement(const rclcpp::Time &now);
         std::optional<geometry_msgs::msg::Vector3> relative_velocity() const;
         std::optional<geometry_msgs::msg::Vector3> station_velocity() const;
         std::optional<geometry_msgs::msg::Vector3> aircraft_attachment_rotation_velocity() const;
@@ -177,7 +177,7 @@ class WinchSupervisor : public rclcpp::Node
         rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr selected_velocity_pub_;
         rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr selected_state_valid_pub_;
         void configure_relative_ekf(const std::string &tether);
-        void publish_relative_ekf();
+        void publish_relative_ekf(const rclcpp::Time &now);
         void report_relative_ekf(const std::string &category, const std::string &reason,
             const std::string &detail = "");
         struct EkfLog
@@ -188,6 +188,8 @@ class WinchSupervisor : public rclcpp::Node
         std::map<std::string, EkfLog> ekf_logs_;
         rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ekf_invalid_reason_pub_;
         RelativeStateEkf relative_ekf_;
+        rclcpp::TimerBase::SharedPtr estimator_timer_;
+        double ekf_update_rate_hz_{50.0};
         RelativeStateEkf::Vec3 ekf_quad_acceleration_std_{
             0.1, 0.1, 0.1}; // m/s^2; fallback in UAV IMU axes.
 
