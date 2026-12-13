@@ -52,6 +52,8 @@ def configure_bridge(context):
         ))
 
     if tethered:
+        # The existing rigid winch IMU supplies attitude, gyro and specific force.
+        mappings.append(("/station/imu", "/gz/station/imu", "sensor_msgs/msg/Imu", "IMU"))
         for name in (
             "length", "range", "extension", "payout_rate", "tension",
             "azimuth", "elevation", "drum_load_torque",

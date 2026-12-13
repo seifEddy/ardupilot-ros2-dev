@@ -4,6 +4,310 @@
 #include <cmath>
 #include <stdexcept>
 
+namespace
+{
+    std::optional<RelativeStateEkf::Vec3> imu_specific_force_world(
+        const sensor_msgs::msg::Imu &imu)
+        {
+            if (imu.orientation_covariance[0] < 0 ||
+                imu.linear_acceleration_covariance[0] < 0)
+                return std::nullopt;
+
+            const auto &orientation = imu.orientation;
+            const auto &linear = imu.linear_acceleration;
+
+            Eigen::Quaterniond rotation(
+                orientation.w, orientation.x, orientation.y, orientation.z);
+
+            const RelativeStateEkf::Vec3 specific_force(
+                linear.x, linear.y, linear.z);
+
+            const double norm_squared = rotation.squaredNorm();
+            if (!rotation.coeffs().allFinite() ||
+                !std::isfinite(norm_squared) || norm_squared < 1e-12 ||
+                !specific_force.allFinite())
+                return std::nullopt;
+
+            rotation.normalize();
+            const RelativeStateEkf::Vec3 world_force =
+                rotation * specific_force;
+
+            if (!world_force.allFinite())
+                return std::nullopt;
+
+            return world_force;
+        }
+    std::optional<RelativeStateEkf::Mat3>
+    imu_acceleration_covariance_sensor(
+        const sensor_msgs::msg::Imu &imu,
+        const RelativeStateEkf::Vec3 &fallback_std)
+        {
+            if (imu.linear_acceleration_covariance[0] < 0)
+                return std::nullopt;
+
+        RelativeStateEkf::Mat3 covariance;
+        for (int row = 0; row < 3; row++)
+            for (int column = 0; column < 3; column++)
+                covariance(row, column) =
+                    imu.linear_acceleration_covariance[row * 3 + column];
+
+        if (covariance.isZero(0.0))
+            covariance =
+                fallback_std.array().square().matrix().asDiagonal();
+
+        if (!covariance.allFinite() ||
+            !covariance.isApprox(covariance.transpose(), 1e-10) ||
+            Eigen::LLT<RelativeStateEkf::Mat3>(covariance).info() != Eigen::Success)
+                return std::nullopt;
+        
+        return covariance;
+    }
+
+    RelativeStateEkf::Vec3 point_acceleration_correction(
+        const RelativeStateEkf::Vec3 &angular_velocity,
+        const RelativeStateEkf::Vec3 &angular_acceleration,
+        const RelativeStateEkf::Vec3 &sensor_to_point)
+    {
+        // all inputs and the returned correction use sensor-frame axes
+        // sensor_to_point is a vector pointing from the IMU to:
+        //  - the attachment
+        //  - or the fairlead
+        
+        return angular_acceleration.cross(sensor_to_point) +
+            angular_velocity.cross(
+                angular_velocity.cross(sensor_to_point));
+    }
+}
+
+std::optional<RelativeStateEkf::Vec3>
+WinchSupervisor::imu_angular_acceleration(
+    const sensor_msgs::msg::Imu &imu,
+    std::optional<ImuAngularHistory> &history)
+{
+    const auto &angular = imu.angular_velocity;
+    const RelativeStateEkf::Vec3 omega(
+        angular.x, angular.y, angular.z);
+    const auto &header_stamp = imu.header.stamp;
+
+    if (imu.angular_velocity_covariance[0] < 0 ||
+        !omega.allFinite() ||
+        header_stamp.sec < 0 ||
+        header_stamp.nanosec >= 1000000000u)
+    {
+        history.reset();
+        return std::nullopt;
+    }
+
+    const rclcpp::Time stamp(header_stamp, RCL_ROS_TIME);
+    if (stamp.nanoseconds() == 0)
+    {
+        history.reset();
+        return std::nullopt;
+    }
+
+    if (!history)
+    {
+        // The first sample seeds history; no derivative is available yet.
+        history = ImuAngularHistory{omega, stamp, std::nullopt};
+        return std::nullopt;
+    }
+
+    const double dt = (stamp - history->stamp).seconds();
+
+    // we don't want to account repeated samples, i.e. prevbent divisions by 0
+    if (dt == 0.0)
+        return history->angular_acceleration;
+
+    // if we are having backward time, reset history
+    if (dt < 0.0 || dt > ekf_max_measurement_age_)
+    {
+        history = ImuAngularHistory{omega, stamp, std::nullopt};
+        return std::nullopt;
+    }
+
+    // Differentiate angular_velocity to get angular_acceleration
+    const RelativeStateEkf::Vec3 angular_acceleration =
+        (omega - history->angular_velocity) / dt;
+
+    history = ImuAngularHistory{omega, stamp, std::nullopt};
+
+    if (!angular_acceleration.allFinite())
+        return std::nullopt;
+
+    history->angular_acceleration = angular_acceleration;
+    return angular_acceleration;
+}
+
+std::optional<WinchSupervisor::RelativeAccelerationMeasurement>
+    WinchSupervisor::relative_acceleration_measurement()
+    {
+        const auto &quad = quad_.imu;
+        const auto &station = station_imu_;
+
+        if (!quad.message || !station.message)
+            return std::nullopt;
+
+        const auto now = this->now();
+
+        const auto fresh = [&](const auto &sample)
+        {
+            const double age = (now - sample.received_at).seconds();
+            return age >= 0.0 && age <= ekf_max_measurement_age_;
+        };
+
+        if (!fresh(quad) || !fresh(station))
+            return std::nullopt;
+
+        const auto &quad_header = quad.message->header.stamp;
+        const auto &station_header = station.message->header.stamp;
+
+        if (quad_header.sec < 0 || station_header.sec < 0 ||
+            quad_header.nanosec >= 1000000000u ||
+            station_header.nanosec >= 1000000000u)
+            return std::nullopt;
+
+        const rclcpp::Time quad_stamp(quad_header, RCL_ROS_TIME);
+        const rclcpp::Time station_stamp(station_header, RCL_ROS_TIME);
+
+        if (quad_stamp.nanoseconds() == 0 ||
+            station_stamp.nanoseconds() == 0)
+            return std::nullopt;
+
+        const double quad_age = (now - quad_stamp).seconds();
+        const double station_age = (now - station_stamp).seconds();
+
+        if (quad_age < 0.0 || quad_age > ekf_max_measurement_age_ ||
+            station_age < 0.0 || station_age > ekf_max_measurement_age_)
+            return std::nullopt;
+
+        const double skew = std::abs((quad_stamp - station_stamp).seconds());
+        if (skew > ekf_max_input_skew_)
+            return std::nullopt;
+
+        // Require a newer sample from both sensors than the last returned pair.
+        if ((last_acceleration_quad_stamp_ &&
+            quad_stamp <= *last_acceleration_quad_stamp_) ||
+            (last_acceleration_station_stamp_ &&
+            station_stamp <= *last_acceleration_station_stamp_))
+            return std::nullopt;
+        
+        const auto quad_force = imu_specific_force_world(*quad.message);
+        const auto station_force = imu_specific_force_world(*station.message);
+
+        if (!quad_force || !station_force)
+            return std::nullopt;
+
+        const auto quad_covariance = imu_acceleration_covariance_sensor(
+            *quad.message, ekf_quad_acceleration_std_);
+
+        const auto station_covariance = imu_acceleration_covariance_sensor(
+            *station.message, ekf_station_acceleration_std_);
+
+        if (!quad_covariance || !station_covariance)
+            return std::nullopt;
+
+        const auto rotation_world = [](const sensor_msgs::msg::Imu &imu)
+            -> RelativeStateEkf::Mat3
+        {
+            const auto &q = imu.orientation;
+            Eigen::Quaterniond rotation(q.w, q.x, q.y, q.z);
+            rotation.normalize();
+            return rotation.toRotationMatrix();
+        };
+
+        const RelativeStateEkf::Mat3 quad_rotation = rotation_world(*quad.message);
+        const RelativeStateEkf::Mat3 station_rotation = rotation_world(*station.message);
+        
+        const auto quad_angular_acceleration =
+            imu_angular_acceleration(*quad.message, quad_angular_history_);
+        const auto station_angular_acceleration =
+            imu_angular_acceleration(*station.message, station_angular_history_);
+        if (!quad_angular_acceleration || !station_angular_acceleration)
+            return std::nullopt;
+
+        const auto &quad_angular = quad.message->angular_velocity;
+        const RelativeStateEkf::Vec3 quad_omega(
+            quad_angular.x, quad_angular.y, quad_angular.z);
+        
+        const auto &station_angular = station.message->angular_velocity;
+        const RelativeStateEkf::Vec3 station_omega(
+            station_angular.x, station_angular.y, station_angular.z);
+
+        // IMU z = 0.10 m; tether anchor z = 0.32 m, in station axes.
+        // [d_s = [0, 0, 0.32-0.10]' = [0, 0, 0.22]' m.
+        // For simulation, it is like this.
+        // for different setup, you have to match this.
+        // TODO: make this configurable through yaml.
+
+        const RelativeStateEkf::Vec3 d_s(0.0, 0.0, 0.22);
+
+        const RelativeStateEkf::Vec3 station_correction =
+            point_acceleration_correction(
+                station_omega,
+                *station_angular_acceleration,
+                d_s);
+        
+        // Same for UAV correction
+        // current simulation: IMU at base origin; attachment offset in ROS FLU axes
+        const RelativeStateEkf::Vec3 d_q(-0.08, 0.0, -0.06);
+
+        const RelativeStateEkf::Vec3 quad_correction =
+                point_acceleration_correction(
+                    quad_omega,
+                    *quad_angular_acceleration,
+                    d_q);
+
+        RelativeAccelerationMeasurement measurement;
+        measurement.stamp = std::max(quad_stamp, station_stamp);
+        // correct both IMU measurements to the tether endpoints in world axes.
+        // relative acceleration:
+        // a_A - a_F = (R_q*f_q + R_q*c_q) - (R_s*f_s + R_s*c_s)
+        //
+        // a_A: UAV attachment acceleration in world axes [m/s²].
+        // a_F: station fairlead acceleration in world axes [m/s²].
+        // R_q: rotation from UAV IMU axes to world axes.
+        // R_s: rotation from station IMU axes to world axes.
+        // f_q: UAV IMU specific force in its sensor axes [m/s²].
+        // f_s: station IMU specific force in its sensor axes [m/s²].
+        // c_q: rotational acceleration correction from UAV IMU to attachment.
+        // c_s: rotational acceleration correction from station IMU to fairlead.
+        // Both corrections use their respective sensor axes and have units m/s².
+        //
+        // c = angular_acceleration × d + omega × (omega × d)
+        // d: sensor-to-endpoint displacement in sensor axes [m].
+        // omega: angular velocity in sensor axes [rad/s].
+        // angular_acceleration: angular-velocity derivative [rad/s²].
+        //
+        // Gravity cancels because both accelerations use the same world frame.
+        // quad_force and station_force already represent R_q*f_q and R_s*f_s.
+        measurement.acceleration =
+            (*quad_force + quad_rotation * quad_correction) -
+            (*station_force + station_rotation * station_correction);
+
+        // Rotate covariances to world frame
+        measurement.covariance =
+            quad_rotation * (*quad_covariance) * quad_rotation.transpose() +
+            station_rotation * (*station_covariance) * station_rotation.transpose();
+
+        // approximate additional uncertainty for unmodelled effects
+        measurement.covariance.diagonal().array() +=
+            ekf_acceleration_model_std_ * ekf_acceleration_model_std_;
+
+        if (!measurement.acceleration.allFinite() ||
+            !measurement.covariance.allFinite() ||
+            !measurement.covariance.isApprox(
+                measurement.covariance.transpose(), 1e-10) ||
+            Eigen::LLT<RelativeStateEkf::Mat3>(
+                measurement.covariance).info() != Eigen::Success)
+            return std::nullopt;
+        
+        // mark samples as consumed after validation
+        last_acceleration_quad_stamp_ = quad_stamp;
+        last_acceleration_station_stamp_ = station_stamp;
+
+        return measurement;
+    }
+
 void WinchSupervisor::configure_relative_ekf(const std::string &tether)
 {
     rcl_interfaces::msg::ParameterDescriptor startup;
@@ -22,11 +326,16 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     {
         return this->declare_parameter<double>("relative_ekf." + name, value, startup);
     };
-    parameters.acceleration_spectral_density = vector("acceleration_spectral_density", parameters.acceleration_spectral_density);
+    parameters.jerk_spectral_density =
+        vector("jerk_spectral_density",
+                parameters.jerk_spectral_density);
     parameters.tether_std = vector("tether_std", parameters.tether_std);
     parameters.velocity_std = vector("velocity_std", parameters.velocity_std);
     parameters.initial_position_floor = scalar("initial_position_floor", parameters.initial_position_floor);
     parameters.initial_velocity_std = scalar("initial_velocity_std", parameters.initial_velocity_std);
+    parameters.initial_acceleration_std =
+        scalar("initial_acceleration_std",
+                parameters.initial_acceleration_std);
     parameters.minimum_range = scalar("minimum_range", parameters.minimum_range);
     parameters.bearing_noise_floor = scalar("bearing_noise_floor", parameters.bearing_noise_floor);
     parameters.pole_cos_threshold = scalar("pole_cos_threshold", parameters.pole_cos_threshold);
@@ -34,6 +343,23 @@ void WinchSupervisor::configure_relative_ekf(const std::string &tether)
     parameters.nis_gate = scalar("nis_gate", parameters.nis_gate);
     ekf_max_input_skew_ = scalar("max_input_skew", ekf_max_input_skew_);
     ekf_max_measurement_age_ = scalar("max_measurement_age", ekf_max_measurement_age_);
+    ekf_quad_acceleration_std_ =
+        vector("imu.quad_acceleration_std",
+               ekf_quad_acceleration_std_);
+    ekf_station_acceleration_std_ =
+        vector("imu.station_acceleration_std",
+               ekf_station_acceleration_std_);
+    ekf_acceleration_model_std_ =
+        scalar("imu.acceleration_model_std",
+               ekf_acceleration_model_std_);
+    if (!ekf_quad_acceleration_std_.allFinite() ||
+        (ekf_quad_acceleration_std_.array() <= 0.0).any() ||
+        !ekf_station_acceleration_std_.allFinite() ||
+        (ekf_station_acceleration_std_.array() <= 0.0).any() ||
+        !std::isfinite(ekf_acceleration_model_std_) ||
+        ekf_acceleration_model_std_ < 0.0)
+        throw std::invalid_argument(
+            "Invalid relative IMU acceleration uncertainty");
     if (!relative_ekf_.set_parameters(parameters) || !std::isfinite(ekf_max_input_skew_) ||
         ekf_max_input_skew_ <= 0 || !std::isfinite(ekf_max_measurement_age_) ||
         ekf_max_measurement_age_ <= 0 || ekf_max_input_skew_ > ekf_max_measurement_age_)
@@ -101,6 +427,10 @@ void WinchSupervisor::publish_relative_ekf()
         report_relative_ekf("clock", "clock moved backwards; resetting filter",
             "previous=" + std::to_string(last_ekf_tick_->seconds()) + " s, now=" + std::to_string(now.seconds()) + " s");
         relative_ekf_.reset();
+        quad_angular_history_.reset();
+        station_angular_history_.reset();
+        last_acceleration_quad_stamp_.reset();
+        last_acceleration_station_stamp_.reset();
         ekf_time_.reset();
         last_ekf_tether_time_.reset();
         last_ekf_range_.reset(); last_ekf_azimuth_.reset(); last_ekf_elevation_.reset();

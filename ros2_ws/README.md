@@ -134,3 +134,13 @@ A [recorded example of the heatmap](../README.md#ekf-covariance) is shown in the
 ## Other entry points
 
 Bridge an existing world with `ros2 launch tethered_drone gazebo_bridge.launch.py world:=quad_x_tether_car`. For MAVROS without simulation, use `ros2 launch tethered_drone sim_apm_udp.launch.py use_sim_time:=false bridge_clock:=false fcu_url:=<connection-url>` and the appropriate serial/UDP connection. The differential-drive example remains available through `spawn_robot.launch.py`.
+
+## Relative-acceleration EKF development
+
+The existing winch IMU is available on `/gz/station/imu` (`sensor_msgs/Imu`) in
+both tethered worlds, at 50 Hz. It has gyro/accelerometer noise and ideal Gazebo
+ENU orientation. The nine-state EKF uses constant-acceleration prediction with
+jerk process noise. Relative IMU acceleration preparation includes tether endpoint
+offsets, covariance rotation and timestamp checks; acceleration fusion is not yet
+connected. Car odometry remains in use, and the covariance topic still publishes
+the position/velocity 6×6 submatrix.

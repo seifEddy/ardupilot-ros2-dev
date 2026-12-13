@@ -16,20 +16,24 @@ class RelativeStateEkf
     public:
         using Vec3 = Eigen::Vector3d;
         using Mat3 = Eigen::Matrix3d;
-        using State = Eigen::Matrix<double, 6, 1>;
-        using Covariance = Eigen::Matrix<double, 6, 6>;
+        using State = Eigen::Matrix<double, 9, 1>;
+        using Covariance = Eigen::Matrix<double, 9, 9>;
         using StateJacobian = Covariance;
-        using ObservationJacobian = Eigen::Matrix<double, 3, 6>;
-        using Gain = Eigen::Matrix<double, 6, 3>;
+        using ObservationJacobian = Eigen::Matrix<double, 3, 9>;
+        using Gain = Eigen::Matrix<double, 9, 3>;
         using BearingBasis = Eigen::Matrix<double, 2, 3>;
+        static constexpr int POSITION_INDEX = 0;
+        static constexpr int VELOCITY_INDEX = 3;
+        static constexpr int ACCELERATION_INDEX = 6;
 
         struct Parameters
         {
-            Vec3 acceleration_spectral_density{0.5, 0.5, 0.25}; // m^2/s^3
             Vec3 tether_std{0.08, 0.08, 0.08}; // m, rad, rad
             Vec3 velocity_std{0.3, 0.3, 0.2}; // World relative velocity, m/s.
+            Vec3 jerk_spectral_density{1.0, 1.0, 1.0}; // m²/s⁵, provisional value, not tuned.
             double initial_position_floor{0.25}; // m
             double initial_velocity_std{1.0}; // m/s when no velocity is available.
+            double initial_acceleration_std{1.0}; // m/s²; initial acceleration uncertainty
             double minimum_range{0.1}; // m
             double bearing_noise_floor{0.02}; // rad; extra direction-model uncertainty.
             double pole_cos_threshold{0.2}; // Blend to a conservative isotropic bearing model.
@@ -61,12 +65,13 @@ class RelativeStateEkf
 
         static bool valid(const Parameters &p)
         {
-            return p.acceleration_spectral_density.allFinite() &&
-                (p.acceleration_spectral_density.array() >= 0).all() &&
-                p.tether_std.allFinite() && (p.tether_std.array() > 0).all() &&
+            return p.tether_std.allFinite() && (p.tether_std.array() > 0).all() &&
                 p.velocity_std.allFinite() && (p.velocity_std.array() > 0).all() &&
+                p.jerk_spectral_density.allFinite() &&
+                (p.jerk_spectral_density.array() >= 0).all() &&
                 std::isfinite(p.initial_position_floor) && p.initial_position_floor > 0 &&
                 std::isfinite(p.initial_velocity_std) && p.initial_velocity_std > 0 &&
+                std::isfinite(p.initial_acceleration_std) && p.initial_acceleration_std > 0 &&
                 std::isfinite(p.minimum_range) && p.minimum_range > 0 &&
                 std::isfinite(p.bearing_noise_floor) && p.bearing_noise_floor > 0 &&
                 std::isfinite(p.pole_cos_threshold) && p.pole_cos_threshold > 0 && p.pole_cos_threshold <= 1 &&
@@ -94,6 +99,7 @@ class RelativeStateEkf
             P.setZero();
             tether_diagnostics_ = {};
             velocity_diagnostics_ = {};
+            acceleration_diagnostics_ = {};
         }
 
         bool initialize(const State &state, const Covariance &covariance)
@@ -110,6 +116,7 @@ class RelativeStateEkf
             initialized_ = true;
             tether_diagnostics_ = {};
             velocity_diagnostics_ = {};
+            acceleration_diagnostics_ = {};
             tether_diagnostics_.result = Result::Initialized;
             return true;
         }
@@ -133,7 +140,7 @@ class RelativeStateEkf
             State initial = State::Zero();
             initial.head<3>() = range * direction;
             if (velocity)
-                initial.tail<3>() = *velocity;
+                initial.segment<3>(VELOCITY_INDEX) = *velocity;
             if (!observation(initial, parameters_))
             {
                 tether_diagnostics_.result = Result::InvalidGeometry;
@@ -148,8 +155,11 @@ class RelativeStateEkf
             const Mat3 R = projected_covariance(measurement, *reference, parameters_);
             covariance.topLeftCorner<3, 3>() = conversion * R * conversion.transpose() +
                 parameters_.initial_position_floor * parameters_.initial_position_floor * Mat3::Identity();
-            covariance.bottomRightCorner<3, 3>() = velocity ? velocity_covariance() :
+            covariance.block<3, 3>(VELOCITY_INDEX, VELOCITY_INDEX) = velocity ? velocity_covariance() :
                 Mat3(parameters_.initial_velocity_std * parameters_.initial_velocity_std * Mat3::Identity());
+            covariance.block<3, 3>(ACCELERATION_INDEX, ACCELERATION_INDEX) =
+                parameters_.initial_acceleration_std *
+                parameters_.initial_acceleration_std * Mat3::Identity();
             if (!initialize(initial, covariance))
             {
                 tether_diagnostics_.result = Result::NumericalFailure;
@@ -167,14 +177,39 @@ class RelativeStateEkf
                     "prediction dt must be finite and nonnegative; dt=" + std::to_string(dt) + " s";
                 return false;
             }
-            const Mat3 Qa = parameters_.acceleration_spectral_density.asDiagonal();
+            const Mat3 Qj = parameters_.jerk_spectral_density.asDiagonal();
+
             StateJacobian transition = StateJacobian::Identity();
-            transition.topRightCorner<3, 3>() = dt * Mat3::Identity();
+            transition.block<3, 3>(POSITION_INDEX, VELOCITY_INDEX) =
+                dt * Mat3::Identity();
+            transition.block<3, 3>(POSITION_INDEX, ACCELERATION_INDEX) =
+                0.5 * dt * dt * Mat3::Identity();
+            transition.block<3, 3>(VELOCITY_INDEX, ACCELERATION_INDEX) =
+                dt * Mat3::Identity();
             Covariance process = Covariance::Zero();
-            process.topLeftCorner<3, 3>() = (dt * dt * dt / 3.0) * Qa;
-            process.topRightCorner<3, 3>() = (dt * dt / 2.0) * Qa;
-            process.bottomLeftCorner<3, 3>() = process.topRightCorner<3, 3>();
-            process.bottomRightCorner<3, 3>() = dt * Qa;
+            const double dt2 = dt * dt;
+            const double dt3 = dt2 * dt;
+            const double dt4 = dt3 * dt;
+            const double dt5 = dt4 * dt;
+
+            process.block<3, 3>(POSITION_INDEX, POSITION_INDEX) =
+                (dt5 / 20.0) * Qj;
+            process.block<3, 3>(POSITION_INDEX, VELOCITY_INDEX) =
+                (dt4 / 8.0) * Qj;
+            process.block<3, 3>(POSITION_INDEX, ACCELERATION_INDEX) =
+                (dt3 / 6.0) * Qj;
+            process.block<3, 3>(VELOCITY_INDEX, POSITION_INDEX) =
+                process.block<3, 3>(POSITION_INDEX, VELOCITY_INDEX).transpose();
+            process.block<3, 3>(VELOCITY_INDEX, VELOCITY_INDEX) =
+                (dt3 / 3.0) * Qj;
+            process.block<3, 3>(VELOCITY_INDEX, ACCELERATION_INDEX) =
+                (dt2 / 2.0) * Qj;
+            process.block<3, 3>(ACCELERATION_INDEX, POSITION_INDEX) =
+                process.block<3, 3>(POSITION_INDEX, ACCELERATION_INDEX).transpose();
+            process.block<3, 3>(ACCELERATION_INDEX, VELOCITY_INDEX) =
+                process.block<3, 3>(VELOCITY_INDEX, ACCELERATION_INDEX).transpose();
+            process.block<3, 3>(ACCELERATION_INDEX, ACCELERATION_INDEX) =
+                dt * Qj;
             const State candidate = transition * x;
             Covariance covariance = transition * P * transition.transpose() + process;
             covariance = (0.5 * (covariance + covariance.transpose())).eval();
@@ -323,8 +358,25 @@ class RelativeStateEkf
                 return false;
             }
             ObservationJacobian H = ObservationJacobian::Zero();
-            H.rightCols<3>().setIdentity();
-            return update(velocity - x.tail<3>(), H, covariance, velocity_diagnostics_);
+            H.block<3, 3>(0, VELOCITY_INDEX).setIdentity();
+            return update(velocity - x.segment<3>(VELOCITY_INDEX), H, covariance, velocity_diagnostics_);
+        }
+
+        bool correct_acceleration(const Vec3 &acceleration, const Mat3 &covariance)
+        {
+            acceleration_diagnostics_ = {};
+            if (!initialized_)
+            {
+                acceleration_diagnostics_.reason = "EKF not initialized";
+                return false;
+            }
+
+            ObservationJacobian H = ObservationJacobian::Zero();
+            H.block<3, 3>(0, ACCELERATION_INDEX).setIdentity();
+
+            return update(
+                acceleration - x.segment<3>(ACCELERATION_INDEX),
+                H, covariance, acceleration_diagnostics_);
         }
 
         bool is_initialized() const { return initialized_; }
@@ -335,6 +387,7 @@ class RelativeStateEkf
         const Parameters &parameters() const { return parameters_; }
         const Diagnostics &tether_diagnostics() const { return tether_diagnostics_; }
         const Diagnostics &velocity_diagnostics() const { return velocity_diagnostics_; }
+        const Diagnostics &acceleration_diagnostics() const {return acceleration_diagnostics_; }
 
     private:
         template<typename Matrix>
@@ -428,5 +481,6 @@ class RelativeStateEkf
         State x{State::Zero()};
         StateJacobian F{StateJacobian::Identity()};
         Covariance Q{Covariance::Zero()}, P{Covariance::Zero()};
-        Diagnostics tether_diagnostics_, velocity_diagnostics_;
+        Diagnostics tether_diagnostics_, velocity_diagnostics_,
+                    acceleration_diagnostics_;
 };

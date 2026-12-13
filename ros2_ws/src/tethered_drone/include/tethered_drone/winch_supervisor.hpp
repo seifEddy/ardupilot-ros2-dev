@@ -32,6 +32,7 @@
 #include <std_msgs/msg/float64_multi_array.hpp>
 #include <std_msgs/msg/int32.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <sensor_msgs/msg/imu.hpp>
 
 class WinchSupervisor : public rclcpp::Node
 {
@@ -51,6 +52,7 @@ class WinchSupervisor : public rclcpp::Node
             Received<nav_msgs::msg::Odometry> odometry;
             Received<geometry_msgs::msg::TwistStamped> local_velocity;
             Received<std_msgs::msg::Float64> relative_altitude;
+            Received<sensor_msgs::msg::Imu> imu;
         };
 
         struct TetherTelemetry
@@ -91,9 +93,38 @@ class WinchSupervisor : public rclcpp::Node
         rclcpp::TimerBase::SharedPtr control_timer_;
 
     private:
+        struct RelativeAccelerationMeasurement
+        {
+            RelativeStateEkf::Vec3 acceleration{
+                RelativeStateEkf::Vec3::Zero()};
+
+            RelativeStateEkf::Mat3 covariance{
+                RelativeStateEkf::Mat3::Zero()};
+
+            rclcpp::Time stamp{0,  0, RCL_ROS_TIME};
+        };
+        struct ImuAngularHistory
+        {
+            RelativeStateEkf::Vec3 angular_velocity{
+                RelativeStateEkf::Vec3::Zero()};
+            rclcpp::Time stamp{0, 0, RCL_ROS_TIME};
+            std::optional<RelativeStateEkf::Vec3> angular_acceleration;
+        };
+        std::optional<ImuAngularHistory> quad_angular_history_,
+                                         station_angular_history_;
+        // Sensor timestamps used by the last returned acceleration measurement.
+        std::optional<rclcpp::Time> last_acceleration_quad_stamp_,
+                                    last_acceleration_station_stamp_;
+
+        std::optional<RelativeStateEkf::Vec3> imu_angular_acceleration(
+            const sensor_msgs::msg::Imu &imu,
+            std::optional<ImuAngularHistory> &history);
+
         template<typename Message>
         void subscribe_to(const std::string &topic, Received<Message> &sample);
         void update_relative_state();
+        std::optional<RelativeAccelerationMeasurement>
+            relative_acceleration_measurement();
         std::optional<geometry_msgs::msg::Vector3> relative_velocity() const;
         std::optional<geometry_msgs::msg::Vector3> station_velocity() const;
         std::optional<geometry_msgs::msg::Vector3> aircraft_attachment_rotation_velocity() const;
@@ -136,6 +167,7 @@ class WinchSupervisor : public rclcpp::Node
 
         QuadTelemetry quad_;
         TetherTelemetry tether_;
+        Received<sensor_msgs::msg::Imu> station_imu_;
         FilterType filter_type_{FilterType::RAW_SENSOR};
         std::unique_ptr<CarStatePredictor> car_predictor_;
         std::string station_odometry_topic_;
@@ -156,6 +188,13 @@ class WinchSupervisor : public rclcpp::Node
         std::map<std::string, EkfLog> ekf_logs_;
         rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ekf_invalid_reason_pub_;
         RelativeStateEkf relative_ekf_;
+        RelativeStateEkf::Vec3 ekf_quad_acceleration_std_{
+            0.1, 0.1, 0.1}; // m/s^2; fallback in UAV IMU axes.
+
+        RelativeStateEkf::Vec3 ekf_station_acceleration_std_{
+            0.02, 0.02, 0.02}; // m/s^2; fallback in station IMU axes.
+
+        double ekf_acceleration_model_std_{0.1}; // m/s^2; extra model uncertainty.
         double ekf_max_input_skew_{0.05}, ekf_max_measurement_age_{0.5};
         std::optional<rclcpp::Time> ekf_time_, last_ekf_tick_, last_ekf_tether_time_;
         std::shared_ptr<const std_msgs::msg::Float64> last_ekf_range_, last_ekf_azimuth_, last_ekf_elevation_;
