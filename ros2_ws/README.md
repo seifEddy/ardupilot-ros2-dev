@@ -73,7 +73,7 @@ PID, yaw, winch and estimator settings live in the YAML. Car reel-speed override
 
 ## Compare measurements, estimates and truth
 
-Plot `/gz/tether/relative_position`, `/gz/tether/relative_position_corrected`, and `/gz/tether/ground_truth/relative_state` together. The EKF also publishes `/gz/tether/relative_velocity_estimated`, covariance, innovations and NIS. Always include `/gz/tether/relative_state_valid`. These relative vectors use world ENU axes with their origin at the fairlead; MAVROS local positions have a different origin.
+Plot `/gz/tether/relative_position`, `/gz/tether/relative_position_corrected`, and `/gz/tether/ground_truth/relative_state` together. The EKF also publishes `/gz/tether/ekf/relative_velocity`, covariance, innovations and NIS. Always include `/gz/tether/relative_state_valid`. These relative vectors use world ENU axes with their origin at the fairlead; MAVROS local positions have a different origin.
 
 Yaw diagnostics are under `/gz/tether/yaw/`; car ground truth is `/car/ground_truth`. The [main README](../README.md#moving-station) presents the recorded moving-station demonstration. More model notes are in the [Gazebo guides](../ardupilot_ws/README.md).
 
@@ -91,8 +91,7 @@ by the filter at higher rates, reducing unnecessary traffic and processing.
 
 The EKF publishes relative position on `/gz/tether/ekf/relative_position` and
 relative velocity on `/gz/tether/ekf/relative_velocity` (`Vector3`, world ENU,
-aircraft attachment relative to fairlead). The existing
-`/gz/tether/relative_velocity_estimated` topic remains available.
+aircraft attachment relative to fairlead).
 
 Under `/gz/tether/ekf/`, `position_std` and `velocity_std` publish
 `sigma_i = sqrt(P_ii)`, in metres and metres per second. The `envelope/position_lower`,
